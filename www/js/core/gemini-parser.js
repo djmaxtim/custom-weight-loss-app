@@ -259,7 +259,7 @@
     return `你是一位资深私人减脂与体能教练。请结合用户档案、减脂周期起止日期、近 7~14 天真实执行记录及肌群疲劳状态，制定/更新长期减脂计划与未来一周 7 天每日 ${profile.dailyWorkoutMinutes} 分钟结构化训练指导。
 减脂周期与目标：
 - 起始日期：${timeline.startDate}，目标结束日期：${timeline.targetEndDate}（剩余 ${timeline.remainingDays} 天）
-- 当前体重：${profile.currentWeightKg || profile.startWeightKg} kg → 目标体重：${profile.targetWeightKg} kg（还需减重 ${timeline.lossNeededKg} kg）
+- 当前体重：${profile.currentWeightKg || profile.startWeightKg} kg → 目标体重：${profile.targetWeightKg} kg（还需减重 ${timeline.lossNeededKg} kg）${profile.targetBodyFatPct ? `；目标体脂率：${profile.targetBodyFatPct}%` : ''}
 - 按结束日期测算需日均净缺口：${timeline.rawRequiredDailyDeficit} kcal（安全推荐日均缺口上限 750 kcal）
 约束：
 1. baseDailyCalorieTarget 必须 >= ${calorieFloor} kcal（不可低于安全代谢底线），并围绕目标周期科学分配每日饮食预算与运动强度。

@@ -342,3 +342,17 @@ test('PlanEngine: startDate & targetEndDate dynamically pace calorie target and 
   assert.ok(tightPlan.baseDailyCalorieTarget >= floor, 'Tight end date must never breach BMR safety floor');
   assert.ok(tightPlan.paceWarning.length > 0, 'Aggressive end date must emit health paceWarning');
 });
+
+test('NutritionMath: body fat composition (fat mass & lean mass) and body fat series', () => {
+  const comp = NutritionMath.calculateBodyComposition(70, 20);
+  assert.equal(comp.fatMassKg, 14);
+  assert.equal(comp.leanMassKg, 56);
+  assert.equal(NutritionMath.calculateBodyComposition(70, null).leanMassKg, null);
+
+  const series = NutritionMath.calculateBodyFatSeries(['2026-12-29', '2026-12-30'], {
+    '2026-12-29': { weightKg: 70, bodyFatPct: 21.5 },
+    '2026-12-30': { weightKg: 69.5 }
+  });
+  assert.equal(series[0].bodyFatPct, 21.5);
+  assert.equal(series[1].bodyFatPct, null);
+});

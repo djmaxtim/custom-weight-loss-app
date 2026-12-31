@@ -115,6 +115,71 @@
     `;
   }
 
+  function renderBodyFatTrendSvg(series, targetBodyFatPct) {
+    const valid = (series || []).filter((s) => s.bodyFatPct != null);
+    if (valid.length === 0) {
+      return '<div class="empty-chart-hint">暂无体脂率记录，去「今日」或下方记录体脂率后自动生成趋势图</div>';
+    }
+    const vals = valid.map((s) => s.bodyFatPct);
+    const minVal = Math.max(3, Math.floor((Math.min(...vals) - 0.8) * 2) / 2);
+    const maxVal = Math.ceil((Math.max(...vals) + 0.8) * 2) / 2;
+    const span = Math.max(1, maxVal - minVal);
+
+    const W = 320;
+    const H = 136;
+    const padL = 36;
+    const padR = 12;
+    const padT = 14;
+    const padB = 24;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const n = Math.max(1, series.length - 1);
+
+    const xOf = (idx) => padL + (series.length === 1 ? plotW / 2 : (idx / n) * plotW);
+    const yOf = (val) => padT + ((maxVal - val) / span) * plotH;
+
+    const pts = [];
+    series.forEach((s, idx) => {
+      if (s.bodyFatPct != null) pts.push({ x: xOf(idx), y: yOf(s.bodyFatPct), v: s.bodyFatPct });
+    });
+
+    const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const areaPath = pts.length > 1
+      ? `${linePath} L${pts[pts.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${pts[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+      : '';
+    const yTicks = [maxVal, Number(((maxVal + minVal) / 2).toFixed(1)), minVal];
+    const xIndexes = series.length <= 4
+      ? series.map((_, i) => i)
+      : [0, Math.floor(series.length / 3), Math.floor((series.length * 2) / 3), series.length - 1];
+    const lastPt = pts[pts.length - 1];
+    const showTarget = targetBodyFatPct != null && targetBodyFatPct >= minVal && targetBodyFatPct <= maxVal;
+
+    return `
+      <svg viewBox="0 0 ${W} ${H}" class="trend-svg">
+        <defs>
+          <linearGradient id="bfTrendGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#FF9500" stop-opacity="0.22" />
+            <stop offset="100%" stop-color="#FF9500" stop-opacity="0.01" />
+          </linearGradient>
+        </defs>
+        ${yTicks.map((tv) => {
+          const y = yOf(tv).toFixed(1);
+          return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#EFEFF4" stroke-width="1" />
+            <text x="2" y="${(Number(y) + 3.5).toFixed(1)}" fill="#8E8E93" font-size="10">${tv.toFixed(1)}%</text>`;
+        }).join('')}
+        ${showTarget ? `<line x1="${padL}" y1="${yOf(targetBodyFatPct).toFixed(1)}" x2="${W - padR}" y2="${yOf(targetBodyFatPct).toFixed(1)}" stroke="#007AFF" stroke-dasharray="4 3" stroke-width="1.2" />` : ''}
+        ${areaPath ? `<path d="${areaPath}" fill="url(#bfTrendGrad)" />` : ''}
+        ${pts.length > 1 ? `<path d="${linePath}" fill="none" stroke="#FF9500" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+        ${pts.map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#FF9500" />`).join('')}
+        ${lastPt ? `<circle cx="${lastPt.x.toFixed(1)}" cy="${lastPt.y.toFixed(1)}" r="4.6" fill="#FF9500" stroke="#FFFFFF" stroke-width="2" />` : ''}
+        ${xIndexes.map((idx) => {
+          const lbl = series[idx].date.slice(5).replace('-', '/');
+          return `<text x="${xOf(idx).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="#8E8E93" font-size="10">${lbl}</text>`;
+        }).join('')}
+      </svg>
+    `;
+  }
+
   function renderCalorieBarSvg(dailyItems, budgetKcal) {
     if (!dailyItems || dailyItems.length === 0) {
       return '<div class="empty-chart-hint">暂无饮食与消耗记录</div>';
@@ -287,6 +352,7 @@
   root.FitApp.Charts = {
     renderDualRingSvg,
     renderWeightTrendSvg,
+    renderBodyFatTrendSvg,
     renderCalorieBarSvg,
     renderGpsRouteSvg,
     renderMuscleMapSvg

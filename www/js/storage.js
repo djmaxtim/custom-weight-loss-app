@@ -42,6 +42,8 @@
         heightCm: null,
         startWeightKg: null,
         targetWeightKg: null,
+        startBodyFatPct: null,
+        targetBodyFatPct: null,
         neatFactor: 1.2,
         proteinPerKgTarget: 1.6,
         dailyWorkoutMinutes: null,

@@ -210,6 +210,16 @@
           </div>
           <div class="grid-2">
             <div class="field">
+              <label>当前体脂率 %（选填）</label>
+              <input id="obBodyFat" class="input" type="number" step="0.1" placeholder="如 22.5" value="" />
+            </div>
+            <div class="field">
+              <label>目标体脂率 %（选填）</label>
+              <input id="obTargetBodyFat" class="input" type="number" step="0.1" placeholder="如 16.0" value="" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
               <label>起始日期 *</label>
               <input id="obStartDate" class="input" type="date" value="" />
             </div>
@@ -302,6 +312,10 @@
       state.profile.heightCm = heightCm;
       state.profile.startWeightKg = Number(startWeightKg.toFixed(1));
       state.profile.targetWeightKg = Number(targetWeightKg.toFixed(1));
+      const obBodyFat = parseFloat(document.getElementById('obBodyFat').value);
+      const obTargetBodyFat = parseFloat(document.getElementById('obTargetBodyFat').value);
+      state.profile.startBodyFatPct = (!Number.isNaN(obBodyFat) && obBodyFat > 3 && obBodyFat < 70) ? Number(obBodyFat.toFixed(1)) : null;
+      state.profile.targetBodyFatPct = (!Number.isNaN(obTargetBodyFat) && obTargetBodyFat > 3 && obTargetBodyFat < 70) ? Number(obTargetBodyFat.toFixed(1)) : null;
       state.profile.dailyWorkoutMinutes = dailyWorkoutMinutes;
       state.profile.neatFactor = Number(document.getElementById('obNeat').value) || 1.2;
       state.profile.equipment = Array.from(selectedEq);
@@ -322,7 +336,9 @@
       state.planAdjustments = [
         { date: startDate, source: 'local', title: '初始个人档案建档完成', summary: state.activePlan.reviewSummary }
       ];
-      ensureDayLog(Storage.todayIso()).weightKg = state.profile.startWeightKg;
+      const todayEntry = ensureDayLog(Storage.todayIso());
+      todayEntry.weightKg = state.profile.startWeightKg;
+      if (state.profile.startBodyFatPct != null) todayEntry.bodyFatPct = state.profile.startBodyFatPct;
       ui.selectedDate = Storage.todayIso();
       ui.selectedPlanDate = Storage.todayIso();
       ui.calendarMonth = Storage.todayIso().slice(0, 7);
@@ -500,21 +516,25 @@
         `}
       </section>
 
-      <!-- Quick Morning Weight & Water Strip -->
-      <section class="quick-strip">
-        <div class="mini-card">
-          <div class="card-kicker">晨起体重 (kg)</div>
-          <div class="mini-input-row">
-            <input id="quickWeightInput" class="mini-input" type="number" step="0.1" placeholder="${ledger.weightKg}" value="${dayLog.weightKg != null ? dayLog.weightKg : ''}" />
-            <button id="btnSaveWeight" class="btn btn-sm btn-green" type="button">记录</button>
+      <!-- Quick Morning Weight, Body Fat & Water Card -->
+      <section class="card">
+        <div class="card-header" style="margin-bottom:8px;">
+          <span class="card-kicker">晨起体重 &amp; 体脂率快速记录</span>
+          ${ledger.leanMassKg != null ? `<span class="badge badge-amber">瘦体重 ${ledger.leanMassKg}kg · 脂肪 ${ledger.fatMassKg}kg</span>` : `<span class="badge badge-gray">饮水 ${dayLog.waterMl || 0} ml</span>`}
+        </div>
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div class="field">
+            <label>今日体重 (kg)</label>
+            <input id="quickWeightInput" class="input" style="padding:8px 10px;" type="number" step="0.1" placeholder="${ledger.weightKg}" value="${dayLog.weightKg != null ? dayLog.weightKg : ''}" />
+          </div>
+          <div class="field">
+            <label>今日体脂率 (%)</label>
+            <input id="quickBodyFatInput" class="input" style="padding:8px 10px;" type="number" step="0.1" placeholder="如 21.5" value="${dayLog.bodyFatPct != null ? dayLog.bodyFatPct : ''}" />
           </div>
         </div>
-        <div class="mini-card">
-          <div class="card-kicker">今日饮水</div>
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-            <span style="font-size:17px; font-weight:800; color:var(--blue);">${dayLog.waterMl || 0} <small style="font-size:11px; font-weight:500;">ml</small></span>
-            <button id="btnAddWater" class="btn btn-sm btn-blue btn-pill" type="button">+250</button>
-          </div>
+        <div class="btn-row">
+          <button id="btnSaveWeight" class="btn btn-sm btn-green" type="button">保存体重 / 体脂</button>
+          <button id="btnAddWater" class="btn btn-sm btn-blue" type="button">💧 喝水 +250ml (${dayLog.waterMl || 0}ml)</button>
         </div>
       </section>
     `;
@@ -568,14 +588,35 @@
     });
 
     document.getElementById('btnSaveWeight').onclick = () => {
-      const val = parseFloat(document.getElementById('quickWeightInput').value);
-      if (Number.isNaN(val) || val < 30 || val > 250) {
-        showToast('请输入有效体重（30~250 kg）');
+      const wRaw = document.getElementById('quickWeightInput').value.trim();
+      const bfRaw = document.getElementById('quickBodyFatInput').value.trim();
+      const log = ensureDayLog(ui.selectedDate);
+      const savedParts = [];
+
+      if (wRaw !== '') {
+        const wVal = parseFloat(wRaw);
+        if (Number.isNaN(wVal) || wVal < 30 || wVal > 250) {
+          showToast('请输入有效体重（30~250 kg）');
+          return;
+        }
+        log.weightKg = Number(wVal.toFixed(1));
+        savedParts.push(`体重 ${log.weightKg} kg`);
+      }
+      if (bfRaw !== '') {
+        const bfVal = parseFloat(bfRaw);
+        if (Number.isNaN(bfVal) || bfVal < 3 || bfVal > 70) {
+          showToast('请输入有效体脂率（3~70%）');
+          return;
+        }
+        log.bodyFatPct = Number(bfVal.toFixed(1));
+        savedParts.push(`体脂率 ${log.bodyFatPct}%`);
+      }
+      if (savedParts.length === 0) {
+        showToast('请至少填写体重或体脂率中的一项');
         return;
       }
-      ensureDayLog(ui.selectedDate).weightKg = Number(val.toFixed(1));
       persist();
-      showToast(`已记录体重 ${val.toFixed(1)} kg`);
+      showToast(`已记录 ${savedParts.join(' · ')}`);
       render();
     };
 
@@ -1518,7 +1559,7 @@
       const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       const log = state.dailyLogs[dateStr];
       const led = NutritionMath.calculateDailyLedger(dateStr, { profile: state.profile, dailyLogs: state.dailyLogs });
-      const hasAny = led.hasMeals || led.hasWorkouts || (log && log.weightKg != null);
+      const hasAny = led.hasMeals || led.hasWorkouts || (log && (log.weightKg != null || log.bodyFatPct != null));
 
       if (led.hasMeals || led.hasWorkouts) {
         loggedDays += 1;
@@ -1532,6 +1573,8 @@
       let valHtml = '<span class="cal-val">&nbsp;</span>';
       if (ui.calendarMetric === 'weight') {
         if (log && log.weightKg != null) valHtml = `<span class="cal-val">${Number(log.weightKg).toFixed(1)}</span>`;
+      } else if (ui.calendarMetric === 'bodyfat') {
+        if (log && log.bodyFatPct != null) valHtml = `<span class="cal-val" style="color:#B25E00;">${Number(log.bodyFatPct).toFixed(1)}%</span>`;
       } else if (ui.calendarMetric === 'burn') {
         if (led.exerciseBurnKcal > 0) valHtml = `<span class="cal-val" style="color:var(--coral);">${led.exerciseBurnKcal}</span>`;
       } else {
@@ -1573,9 +1616,10 @@
           <button type="button" class="date-step-btn" data-cal-shift="1">›</button>
         </div>
         <div class="env-switch">
-          <button type="button" class="env-btn ${ui.calendarMetric === 'deficit' ? 'active' : ''}" style="padding:4px 10px; font-size:11.5px;" data-cal-metric="deficit">缺口</button>
-          <button type="button" class="env-btn ${ui.calendarMetric === 'weight' ? 'active' : ''}" style="padding:4px 10px; font-size:11.5px;" data-cal-metric="weight">体重</button>
-          <button type="button" class="env-btn ${ui.calendarMetric === 'burn' ? 'active' : ''}" style="padding:4px 10px; font-size:11.5px;" data-cal-metric="burn">运动</button>
+          <button type="button" class="env-btn ${ui.calendarMetric === 'deficit' ? 'active' : ''}" style="padding:4px 8px; font-size:11px;" data-cal-metric="deficit">缺口</button>
+          <button type="button" class="env-btn ${ui.calendarMetric === 'weight' ? 'active' : ''}" style="padding:4px 8px; font-size:11px;" data-cal-metric="weight">体重</button>
+          <button type="button" class="env-btn ${ui.calendarMetric === 'bodyfat' ? 'active' : ''}" style="padding:4px 8px; font-size:11px;" data-cal-metric="bodyfat">体脂</button>
+          <button type="button" class="env-btn ${ui.calendarMetric === 'burn' ? 'active' : ''}" style="padding:4px 8px; font-size:11px;" data-cal-metric="burn">运动</button>
         </div>
       </div>
 
@@ -1614,11 +1658,12 @@
           <span style="font-size:13.5px; font-weight:700;">${formatFriendlyDate(selDate)} 详情</span>
           <button type="button" class="btn btn-sm btn-blue btn-pill" data-cal-jump="${selDate}">查看 / 补录这一天 ›</button>
         </div>
-        ${(selMeals.length === 0 && selWorkouts.length === 0 && selLog.weightKg == null) ? `
-          <div style="font-size:12.5px; color:var(--text-secondary);">这一天暂无饮食、运动或体重记录，点击右上角可补录。</div>
+        ${(selMeals.length === 0 && selWorkouts.length === 0 && selLog.weightKg == null && selLog.bodyFatPct == null) ? `
+          <div style="font-size:12.5px; color:var(--text-secondary);">这一天暂无饮食、运动或体测记录，点击右上角可补录。</div>
         ` : `
           <div style="display:flex; flex-wrap:wrap; gap:8px; font-size:12px;">
             ${selLog.weightKg != null ? `<span class="badge badge-gray">体重 ${selLog.weightKg} kg</span>` : ''}
+            ${selLog.bodyFatPct != null ? `<span class="badge badge-amber">体脂 ${selLog.bodyFatPct}%</span>` : ''}
             <span class="badge ${selLed.intakeKcal <= budget + 80 ? 'badge-green' : 'badge-amber'}">摄入 ${selLed.intakeKcal} kcal</span>
             <span class="badge badge-coral">运动 ${selLed.exerciseBurnKcal} kcal</span>
             <span class="badge badge-blue">净缺口 ${selLed.netDeficit >= 0 ? '-' + selLed.netDeficit : '+' + Math.abs(selLed.netDeficit)} kcal</span>
@@ -1679,6 +1724,13 @@
       : ui.trendRange;
     const dates = NutritionMath.getDateRange(today, daysCount);
     const weightSeries = NutritionMath.calculateMovingAverageSeries(dates, state.dailyLogs, 7);
+    const bodyFatSeries = NutritionMath.calculateBodyFatSeries(dates, state.dailyLogs);
+    const validBf = bodyFatSeries.filter((s) => s.bodyFatPct != null);
+    const startBf = validBf.length > 0 ? validBf[0].bodyFatPct : null;
+    const endBf = validBf.length > 0 ? validBf[validBf.length - 1].bodyFatPct : null;
+    const deltaBf = (startBf != null && endBf != null) ? Number((endBf - startBf).toFixed(1)) : null;
+    const latestWeightForComp = NutritionMath.getEffectiveWeightForDate(today, state.dailyLogs, state.profile.startWeightKg);
+    const latestComp = NutritionMath.calculateBodyComposition(latestWeightForComp, endBf);
     const summary = NutritionMath.calculateCumulativeSummary(dates, state.dailyLogs, state.profile);
     const dailyLedgers = dates.map((d) => NutritionMath.calculateDailyLedger(d, { profile: state.profile, dailyLogs: state.dailyLogs }));
 
@@ -1721,6 +1773,30 @@
           <span class="badge ${actualDeltaKg <= 0 ? 'badge-green' : 'badge-amber'}">${actualDeltaKg <= 0 ? '' : '+'}${actualDeltaKg} kg</span>
         </div>
         ${Charts.renderWeightTrendSvg(weightSeries, state.profile.targetWeightKg)}
+      </section>
+
+      <!-- Body Fat & Body Composition Trend Card -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <div class="card-kicker">体脂率趋势${state.profile.targetBodyFatPct ? ` · 目标 ${state.profile.targetBodyFatPct}%` : ''}</div>
+            <div style="font-size:21px; font-weight:800; margin-top:2px;">${startBf != null ? `${startBf}% → ${endBf}%` : '--'}</div>
+          </div>
+          ${deltaBf != null ? `<span class="badge ${deltaBf <= 0 ? 'badge-green' : 'badge-amber'}">${deltaBf <= 0 ? '' : '+'}${deltaBf}%</span>` : '<span class="badge badge-gray">待记录</span>'}
+        </div>
+        ${Charts.renderBodyFatTrendSvg(bodyFatSeries, state.profile.targetBodyFatPct)}
+        ${latestComp.leanMassKg != null ? `
+          <div class="kpi-grid">
+            <div class="kpi-tile">
+              <div class="kpi-k">当前脂肪重量</div>
+              <div class="kpi-v" style="color:#B25E00;">${latestComp.fatMassKg} kg</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-k">去脂体重（瘦体重）</div>
+              <div class="kpi-v" style="color:var(--green-dark);">${latestComp.leanMassKg} kg</div>
+            </div>
+          </div>
+        ` : ''}
       </section>
 
       <!-- Fine-Grained Deficit Ledger Comparison -->
@@ -2571,9 +2647,12 @@
         <div class="field"><label>起始日期</label><input id="setStartDate" class="input" type="date" value="${esc(p.startDate || Storage.todayIso())}" /></div>
         <div class="field"><label>结束日期</label><input id="setEndDate" class="input" type="date" value="${esc(p.targetEndDate || NutritionMath.addDays(p.startDate || Storage.todayIso(), 84))}" /></div>
       </div>
-      <div class="grid-3">
+      <div class="grid-2">
         <div class="field"><label>目标体重 (kg)</label><input id="setTargetW" class="input" type="number" step="0.1" value="${p.targetWeightKg || ''}" /></div>
-        <div class="field"><label>日常分钟</label><input id="setMins" class="input" type="number" value="${p.dailyWorkoutMinutes || ''}" /></div>
+        <div class="field"><label>目标体脂率 %（选填）</label><input id="setTargetBf" class="input" type="number" step="0.1" placeholder="如 16.0" value="${p.targetBodyFatPct != null ? p.targetBodyFatPct : ''}" /></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>日常运动分钟</label><input id="setMins" class="input" type="number" value="${p.dailyWorkoutMinutes || ''}" /></div>
         <div class="field"><label>超标分摊天数</label><input id="setSpread" class="input" type="number" min="3" max="5" value="${p.defaultSpreadDays || 3}" /></div>
       </div>
       <div id="timelinePreviewBox" style="font-size:12px; padding:8px 10px; border-radius:10px; line-height:1.45; background:var(--card-subtle); color:var(--text-secondary);"></div>
@@ -2730,6 +2809,9 @@
       state.profile.startDate = sd;
       state.profile.targetEndDate = ed;
       state.profile.targetWeightKg = Number(document.getElementById('setTargetW').value) || state.profile.targetWeightKg;
+      const tBfRaw = document.getElementById('setTargetBf').value.trim();
+      const tBfVal = parseFloat(tBfRaw);
+      state.profile.targetBodyFatPct = (tBfRaw !== '' && !Number.isNaN(tBfVal) && tBfVal > 3 && tBfVal < 70) ? Number(tBfVal.toFixed(1)) : null;
       state.profile.dailyWorkoutMinutes = Math.max(15, Math.min(90, Number(document.getElementById('setMins').value) || 30));
       state.profile.defaultSpreadDays = Math.max(3, Math.min(5, Number(document.getElementById('setSpread').value) || 3));
       const nextKey = `${state.profile.targetWeightKg}|${state.profile.startDate}|${state.profile.targetEndDate}|${state.profile.dailyWorkoutMinutes}`;

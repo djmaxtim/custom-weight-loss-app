@@ -147,10 +147,31 @@
     }, { burnKcal: 0, durationMin: 0 });
   }
 
+  function calculateBodyComposition(weightKg, bodyFatPct) {
+    const w = Number(weightKg);
+    const bf = Number(bodyFatPct);
+    if (!w || w <= 0 || Number.isNaN(bf) || bf <= 0 || bf >= 75) {
+      return { fatMassKg: null, leanMassKg: null };
+    }
+    const fatMassKg = Number(((w * bf) / 100).toFixed(2));
+    const leanMassKg = Number((w - fatMassKg).toFixed(2));
+    return { fatMassKg, leanMassKg };
+  }
+
+  function calculateBodyFatSeries(dates, dailyLogs) {
+    const logs = dailyLogs || {};
+    return dates.map((dateStr) => {
+      const bf = logs[dateStr] && logs[dateStr].bodyFatPct != null ? Number(logs[dateStr].bodyFatPct) : null;
+      return { date: dateStr, bodyFatPct: (bf != null && !Number.isNaN(bf) && bf > 0) ? bf : null };
+    });
+  }
+
   function calculateDailyLedger(dateStr, { profile, dailyLogs }) {
     const logs = dailyLogs || {};
     const dayLog = logs[dateStr] || { meals: [], workouts: [] };
     const weightKg = getEffectiveWeightForDate(dateStr, logs, profile.startWeightKg);
+    const bodyFatPct = dayLog.bodyFatPct != null && Number(dayLog.bodyFatPct) > 0 ? Number(dayLog.bodyFatPct) : null;
+    const bodyComp = calculateBodyComposition(dayLog.weightKg != null ? dayLog.weightKg : weightKg, bodyFatPct);
     const bmr = calculateBMR({
       gender: profile.gender,
       weightKg,
@@ -168,6 +189,9 @@
     return {
       date: dateStr,
       weightKg,
+      bodyFatPct,
+      fatMassKg: bodyComp.fatMassKg,
+      leanMassKg: bodyComp.leanMassKg,
       bmr,
       baseTDEE,
       intakeKcal: mealSum.intakeKcal,
@@ -228,6 +252,8 @@
     calculateCalorieFloor,
     calculateMacroTargets,
     calculateMovingAverageSeries,
+    calculateBodyComposition,
+    calculateBodyFatSeries,
     getEffectiveWeightForDate,
     sumDayMeals,
     sumDayWorkouts,
