@@ -141,6 +141,11 @@
     const baseDailyCalorieTarget = Math.max(floor, Math.round(clampNum(obj.baseDailyCalorieTarget, floor, 4000, fb.baseDailyCalorieTarget)));
     const avgBurn = Math.round(weeklySchedule.reduce((s, d) => s + d.estBurnKcal, 0) / 7);
 
+    const cleanSummary = String(obj.reviewSummary || fb.reviewSummary)
+      .replace(/\b(intakeKcal|hasMeals|hasWorkouts|loadScore|detrained|baseTDEE|BMR|TDEE|netDeficit|ma7)\b/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
     return {
       id: 'plan_ai_' + Date.now(),
       createdAt: new Date().toISOString(),
@@ -150,14 +155,14 @@
       remainingDays: fb.remainingDays,
       requiredDailyDeficit: fb.requiredDailyDeficit,
       paceWarning: fb.paceWarning || '',
-      phaseTitle: String(obj.phaseTitle || fb.phaseTitle).trim(),
+      phaseTitle: String(obj.phaseTitle || fb.phaseTitle).trim().slice(0, 18),
       estimatedWeeks: Math.round(clampNum(obj.estimatedWeeks, 2, 104, fb.estimatedWeeks)),
       weeklyTargetLossKg: Number(clampNum(obj.weeklyTargetLossKg, 0.2, 1.0, fb.weeklyTargetLossKg).toFixed(2)),
       baseDailyCalorieTarget,
       baseDailyBurnTarget: avgBurn,
       weeklySchedule,
-      reviewSummary: String(obj.reviewSummary || fb.reviewSummary).trim(),
-      adjustmentReason: String(obj.adjustmentReason || 'Gemini AI 动态规划与复盘').trim()
+      reviewSummary: cleanSummary.length > 90 ? cleanSummary.slice(0, 88) + '…' : cleanSummary,
+      adjustmentReason: String(obj.adjustmentReason || 'AI 周期优化').trim().slice(0, 24)
     };
   }
 
@@ -256,21 +261,28 @@
 
   function buildPlanReviewPrompt({ profile, recentSummaries, muscleMap, calorieFloor }) {
     const timeline = PlanEngine.evaluateTimelineBudget(profile, profile.currentWeightKg || profile.startWeightKg, NutritionMath.formatDateStr(new Date()));
-    return `你是一位资深私人减脂与体能教练。请结合用户档案、减脂周期起止日期、近 7~14 天真实执行记录及肌群疲劳状态，制定/更新长期减脂计划与未来一周 7 天每日 ${profile.dailyWorkoutMinutes} 分钟结构化训练指导。
-减脂周期与目标：
-- 起始日期：${timeline.startDate}，目标结束日期：${timeline.targetEndDate}（剩余 ${timeline.remainingDays} 天）
-- 当前体重：${profile.currentWeightKg || profile.startWeightKg} kg → 目标体重：${profile.targetWeightKg} kg（还需减重 ${timeline.lossNeededKg} kg）${profile.targetBodyFatPct ? `；目标体脂率：${profile.targetBodyFatPct}%` : ''}
-- 按结束日期测算需日均净缺口：${timeline.rawRequiredDailyDeficit} kcal（安全推荐日均缺口上限 750 kcal）
-约束：
-1. baseDailyCalorieTarget 必须 >= ${calorieFloor} kcal（不可低于安全代谢底线），并围绕目标周期科学分配每日饮食预算与运动强度。
-2. 每周 7 天课表的 activityType 只能从 [${(profile.equipment || []).join(', ')}, walking] 中选择，durationMin <= ${profile.dailyWorkoutMinutes}。
-3. 力量训练同时支持哑铃与无器械徒手动作，需避开当前 fatigued 肌群。
-用户档案：${JSON.stringify(profile)}
-近14天执行摘要：${JSON.stringify(recentSummaries)}
-肌群状态：${JSON.stringify(muscleMap)}
+    const logged = (recentSummaries || []).filter((d) => d.hasMeals || d.hasWorkouts);
+    const recentDesc = logged.length === 0
+      ? '用户刚建档，近两周尚未开始正式打卡记录。'
+      : `近两周共记录 ${logged.length} 天，日均摄入 ${Math.round(logged.reduce((s, d) => s + d.intakeKcal, 0) / logged.length)} 大卡，日均运动消耗 ${Math.round(logged.reduce((s, d) => s + d.exerciseBurnKcal, 0) / logged.length)} 大卡。`;
+    const fatiguedMuscles = Object.values(muscleMap || {}).filter((m) => m.status === 'fatigued').map((m) => m.label);
+    const muscleDesc = fatiguedMuscles.length > 0 ? `近期偏疲劳需恢复的部位：${fatiguedMuscles.join('、')}` : '全身各部位目前状态良好，无疲劳积累';
+
+    return `你是一位说话亲切接地气的私人减脂教练。请根据用户目标周期和执行情况，制定未来 7 天（从起始日 ${timeline.startDate} 起每天 ${profile.dailyWorkoutMinutes} 分钟）的减脂与训练计划。
+目标与现状：
+- 周期：${timeline.startDate} 至 ${timeline.targetEndDate}（剩余 ${timeline.remainingDays} 天）
+- 体重：${profile.currentWeightKg || profile.startWeightKg} kg → ${profile.targetWeightKg} kg（需减 ${timeline.lossNeededKg} kg）${profile.targetBodyFatPct ? `；目标体脂 ${profile.targetBodyFatPct}%` : ''}
+- 执行概况：${recentDesc}
+- 身体状态：${muscleDesc}
+- 可用运动：[${(profile.equipment || []).join(', ')}, walking]
+硬性要求：
+1. baseDailyCalorieTarget 必须 >= ${calorieFloor}（保护基础代谢）。
+2. 每周 7 天课表的 activityType 只能从可用运动中选择，durationMin <= ${profile.dailyWorkoutMinutes}，标题简短（≤ 12 字）。
+3. phaseTitle 必须简短（≤ 12 个汉字，如「阶段一 · 稳步启动期」）。
+4. reviewSummary 必须用通俗大白话写 1~2 句（总计 ≤ 55 字），告诉用户接下来每天吃多少、怎么练最稳妥；**严禁出现任何英文单词、代码字段名或学术术语**（绝不要写 BMR、TDEE、kcal、loadScore、detrained 等）。
 请严格只输出 JSON：
 {
-  "phaseTitle": "阶段名称",
+  "phaseTitle": "阶段一 · 稳步启动期",
   "estimatedWeeks": 12,
   "weeklyTargetLossKg": 0.5,
   "baseDailyCalorieTarget": 1850,
@@ -278,31 +290,36 @@
     {
       "dayOfWeek": 1,
       "activityType": "strength_training",
-      "title": "标题",
+      "title": "全身基础力量",
       "durationMin": 30,
-      "intensityDetail": "强度说明",
+      "intensityDetail": "哑铃+徒手全身循环，循序渐进",
       "estBurnKcal": 240,
-      "targetHrZone": "Zone 2 (125-140 bpm)",
-      "coachReason": "为什么今天安排这项",
-      "warmup": ["热身1", "热身2"],
-      "mainBlocks": [{ "name": "动作或分段名", "detail": "组数次数或坡度配速", "cue": "发力要点" }],
-      "cooldown": ["拉伸1"],
-      "nutritionTip": "练后营养提示"
+      "targetHrZone": "心率 115-135",
+      "coachReason": "一句话大白话说明为什么这样安排",
+      "warmup": ["开合跳 60 秒", "关节动态拉伸 2 分钟"],
+      "mainBlocks": [{ "name": "动作或分段名", "detail": "组数次数或坡度配速", "cue": "一句动作要点" }],
+      "cooldown": ["全身拉伸 3 分钟"],
+      "nutritionTip": "一句练后饮食提醒"
     }
   ],
-  "reviewSummary": "近两周数据复盘总结（2~3句）",
-  "adjustmentReason": "本次微调核心原因"
+  "reviewSummary": "前几周以建立规律为主，每天吃约1850大卡、练30分钟，力量和有氧交替最容易坚持。",
+  "adjustmentReason": "按起始日与目标周期定制"
 }`;
   }
 
   function buildMealPlanPrompt({ startDateStr, daysCount, targetKcalByDate, profile, weeklySchedule }) {
     const prefs = profile.dietPreferences || {};
-    return `你是一位擅长中式家常减脂餐的注册营养师。请为用户提前规划从 ${startDateStr} 开始连续 ${daysCount} 天（最多7天）的每日餐食食谱（早餐、午餐、晚餐），精确到每种食材克重与极简做法步骤。
-每日目标热量：${JSON.stringify(targetKcalByDate)}
-蛋白质保肌底线：约 ${Math.round((profile.targetWeightKg || 65) * (profile.proteinPerKgTarget || 1.6))}g/天
-饮食偏好：烹饪方式=${prefs.cookingStyle || 'home_quick'}，忌口=${prefs.dislikes || '无'}
-训练日程参考：${JSON.stringify((weeklySchedule || []).map((d) => ({ day: d.dayOfWeek, title: d.title })))}
-请严格只输出 JSON：
+    const datesList = [];
+    for (let i = 0; i < daysCount; i++) {
+      datesList.push(NutritionMath.addDays(startDateStr, i));
+    }
+    return `你是中式减脂营养师。请严格生成 ${datesList.join('、')} 共 ${daysCount} 天的早/午/晚餐食谱（严格只返回精简 JSON，不要多余文字）。
+约束：
+1. 每日目标热量：${JSON.stringify(targetKcalByDate)}；蛋白质约 ${Math.round((profile.targetWeightKg || 65) * (profile.proteinPerKgTarget || 1.6))}g/天。
+2. 必须严格避开忌口：${prefs.dislikes || '无'}（若含“嘌呤高/低嘌呤”，严禁海鲜/贝壳/浓肉汤/菌菇/内脏，优先鸡蛋、牛奶、去皮鸡胸、瘦牛肉、低嘌呤蔬菜与杂粮）。
+3. 烹饪偏好：${prefs.cookingStyle || 'home_quick'}；每餐 3~4 种核心食材（精确克重），steps 精简为 2~3 句短步骤以加快生成。
+4. 训练参考：${JSON.stringify((weeklySchedule || []).slice(0, daysCount).map((d, idx) => ({ day: idx + 1, title: d.title })))}
+严格 JSON 格式：
 {
   "days": [
     {
@@ -312,11 +329,11 @@
         {
           "mealType": "breakfast|lunch|dinner",
           "recipeName": "菜谱名",
-          "prepTimeMin": 15,
-          "steps": ["步骤1", "步骤2", "步骤3"],
-          "tip": "营养提示",
+          "prepTimeMin": 12,
+          "steps": ["步骤1", "步骤2"],
+          "tip": "简短提示",
           "ingredients": [
-            { "name": "鸡胸肉", "category": "肉禽海鲜|奶蛋豆类|蔬菜水果|主食谷物|油盐调味", "grams": 160, "kcal": 212, "proteinG": 38, "carbsG": 0, "fatG": 5 }
+            { "name": "鸡胸肉", "category": "肉禽海鲜|奶蛋豆类|蔬菜水果|主食谷物|油盐调味", "grams": 150, "kcal": 200, "proteinG": 36, "carbsG": 0, "fatG": 4 }
           ]
         }
       ]

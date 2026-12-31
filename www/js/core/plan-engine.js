@@ -237,25 +237,71 @@
       remainingDays: timeline.remainingDays,
       requiredDailyDeficit: timeline.rawRequiredDailyDeficit,
       paceWarning,
-      phaseTitle: '阶段一 · 稳步燃脂与代谢保护期',
+      phaseTitle: '阶段一 · 稳步燃脂期',
       estimatedWeeks,
       weeklyTargetLossKg,
       baseDailyCalorieTarget,
       baseDailyBurnTarget: avgDailyBurn,
       weeklySchedule,
-      reviewSummary: `已按周期 ${timeline.startDate} 至 ${timeline.targetEndDate}（共 ${timeline.totalDays} 天）与每日 ${dailyMins} 分钟运动条件定制方案：每日饮食预算 ${baseDailyCalorieTarget} kcal，预计每周减脂 ${weeklyTargetLossKg} kg。${paceWarning ? ' ' + paceWarning : ''}`,
+      reviewSummary: `每天吃约 ${baseDailyCalorieTarget} 大卡、运动 ${dailyMins} 分钟，力量与有氧交替进行，预计每周稳步减重 ${weeklyTargetLossKg} kg。`,
       adjustmentReason: '按目标体重与起止日期生成'
     };
   }
 
-  function getScheduledWorkoutForDate(dateStr, activePlan) {
+  function getScheduledWorkoutForDate(dateStr, activePlan, profile) {
     if (!activePlan || !Array.isArray(activePlan.weeklySchedule) || activePlan.weeklySchedule.length === 0) {
       return null;
     }
+    const startDate = (profile && profile.startDate) || activePlan.startDate || null;
+    const endDate = (profile && profile.targetEndDate) || activePlan.targetEndDate || null;
+
+    if (startDate && dateStr < startDate) {
+      return null;
+    }
+    if (endDate && dateStr > endDate) {
+      return null;
+    }
+
+    if (startDate) {
+      const offset = Math.max(0, NutritionMath.diffDays(startDate, dateStr));
+      const cycleIdx = offset % activePlan.weeklySchedule.length;
+      return activePlan.weeklySchedule[cycleIdx] || activePlan.weeklySchedule[0];
+    }
+
     const dt = NutritionMath.parseDateStr(dateStr);
     const jsDay = dt.getDay(); // 0 Sun .. 6 Sat
     const isoDay = jsDay === 0 ? 7 : jsDay; // 1 Mon .. 7 Sun
     return activePlan.weeklySchedule.find((d) => d.dayOfWeek === isoDay) || activePlan.weeklySchedule[isoDay - 1] || activePlan.weeklySchedule[0];
+  }
+
+  function getPlanPhaseStatus(dateStr, profile, activePlan) {
+    const startDate = (profile && profile.startDate) || (activePlan && activePlan.startDate) || null;
+    const endDate = (profile && profile.targetEndDate) || (activePlan && activePlan.targetEndDate) || null;
+    if (startDate && dateStr < startDate) {
+      return {
+        status: 'before_start',
+        startDate,
+        endDate,
+        daysUntilStart: NutritionMath.diffDays(dateStr, startDate),
+        planDayNumber: 0
+      };
+    }
+    if (endDate && dateStr > endDate) {
+      return {
+        status: 'after_end',
+        startDate,
+        endDate,
+        daysUntilStart: 0,
+        planDayNumber: startDate ? NutritionMath.diffDays(startDate, endDate) + 1 : 1
+      };
+    }
+    return {
+      status: 'active',
+      startDate,
+      endDate,
+      daysUntilStart: 0,
+      planDayNumber: startDate ? (NutritionMath.diffDays(startDate, dateStr) + 1) : 1
+    };
   }
 
   function computeSingleOriginAllocations({ originDate, deltaKcal, mode, todayStr, profile, activePlan, effectiveWeightKg }) {
@@ -266,7 +312,7 @@
 
     if (mode === 'hybrid_today') {
       // Gentle compensation on todayStr (capped at +15 min), rest spread over next 2-3 days
-      const todayPlan = getScheduledWorkoutForDate(todayStr, activePlan);
+      const todayPlan = getScheduledWorkoutForDate(todayStr, activePlan, profile);
       const actType = (todayPlan && todayPlan.activityType) || 'treadmill_incline';
       const burn30 = Math.max(150, WorkoutTracker.estimateWorkoutBurn({ activityType: actType, durationMin: 30, weightKg: effectiveWeightKg }));
       const kcalPerMin = burn30 / 30;
@@ -330,6 +376,8 @@
 
     for (let offset = -6; offset <= 0; offset++) {
       const d = NutritionMath.addDays(todayStr, offset);
+      // Do not evaluate or penalize dates prior to the user's chosen startDate
+      if (profile && profile.startDate && d < profile.startDate) continue;
       const dayLog = logs[d];
       const hasMeals = !!(dayLog && Array.isArray(dayLog.meals) && dayLog.meals.length > 0);
       const hasWorkouts = !!(dayLog && Array.isArray(dayLog.workouts) && dayLog.workouts.some((w) => w.completed !== false));
@@ -339,7 +387,7 @@
 
       const ledgerDay = NutritionMath.calculateDailyLedger(d, { profile, dailyLogs: logs });
       const sched = scheduledByDate[d] || { calorieDelta: 0, extraBurnKcal: 0 };
-      const plannedWorkout = getScheduledWorkoutForDate(d, activePlan);
+      const plannedWorkout = getScheduledWorkoutForDate(d, activePlan, profile);
       const baseBurn = plannedWorkout ? plannedWorkout.estBurnKcal : (activePlan.baseDailyBurnTarget || 250);
       const floor = NutritionMath.calculateCalorieFloor(profile, ledgerDay.weightKg);
 
@@ -467,9 +515,10 @@
     const weightKg = NutritionMath.getEffectiveWeightForDate(dateStr, dailyLogs || {}, profile.startWeightKg);
     const floor = NutritionMath.calculateCalorieFloor(profile, weightKg);
     const baseCalorie = activePlan ? activePlan.baseDailyCalorieTarget : Math.max(floor, NutritionMath.calculateBaseTDEE(profile, weightKg) - 350);
-    const scheduled = getScheduledWorkoutForDate(dateStr, activePlan);
-    const baseBurn = scheduled ? scheduled.estBurnKcal : (activePlan ? activePlan.baseDailyBurnTarget : 250);
-    const baseDuration = scheduled ? scheduled.durationMin : (Number(profile.dailyWorkoutMinutes) || 30);
+    const phaseStatus = getPlanPhaseStatus(dateStr, profile, activePlan);
+    const scheduled = getScheduledWorkoutForDate(dateStr, activePlan, profile);
+    const baseBurn = scheduled ? scheduled.estBurnKcal : (phaseStatus.status === 'before_start' ? 0 : (activePlan ? activePlan.baseDailyBurnTarget : 250));
+    const baseDuration = scheduled ? scheduled.durationMin : (phaseStatus.status === 'before_start' ? 0 : (Number(profile.dailyWorkoutMinutes) || 30));
 
     let sumCalorieDelta = 0;
     let sumExtraBurn = 0;
@@ -506,7 +555,8 @@
       baseWorkoutDurationMin: baseDuration,
       extraWorkoutMin,
       workoutDurationMin,
-      scheduledWorkout: scheduled
+      scheduledWorkout: scheduled,
+      phaseStatus
     };
   }
 
@@ -546,6 +596,7 @@
     evaluateTimelineBudget,
     generateLocalLongTermPlan,
     getScheduledWorkoutForDate,
+    getPlanPhaseStatus,
     recomputeAmortizationLedger,
     getEffectiveDayTargets,
     detectReviewTrigger

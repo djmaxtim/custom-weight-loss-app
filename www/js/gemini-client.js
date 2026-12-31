@@ -15,12 +15,21 @@
   async function fetchWithTimeout(url, options, timeoutMs) {
     const ms = timeoutMs || 35000;
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+    let timer = null;
+    const timeoutPromise = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => {
+        if (ctrl) {
+          try { ctrl.abort(); } catch (_e) { /* ignore */ }
+        }
+        reject(new Error(`请求超时（超过 ${Math.round(ms / 1000)} 秒未响应），请检查网络后重试`));
+      }, ms);
+    });
     try {
-      return await fetch(url, ctrl ? { ...options, signal: ctrl.signal } : options);
+      const fetchPromise = fetch(url, ctrl ? { ...options, signal: ctrl.signal } : options);
+      return await Promise.race([fetchPromise, timeoutPromise]);
     } catch (err) {
       if (err && err.name === 'AbortError') {
-        throw new Error(`请求超时（超过 ${Math.round(ms / 1000)} 秒未响应），请检查代理网络或换用更快的模型（如点击「拉取可用模型」选 flash-lite）`);
+        throw new Error(`请求超时（超过 ${Math.round(ms / 1000)} 秒未响应），请检查网络后重试`);
       }
       throw err;
     } finally {
@@ -28,11 +37,11 @@
     }
   }
 
-  async function callModel({ aiSettings, prompt, imageBase64, mimeType, timeoutMs, maxOutputTokens }) {
+  async function callModel({ aiSettings, prompt, imageBase64, mimeType, timeoutMs, maxOutputTokens, disableThinking }) {
     const settings = aiSettings || {};
     const apiKey = String(settings.apiKey || '').trim();
     if (!apiKey) {
-      throw new Error('请先在右上角「设置」中填入 Gemini API Key');
+      throw new Error('请先在右上角「设置」中填入 API Key');
     }
     const protocol = settings.protocol === 'openai'
       ? 'openai'
@@ -50,30 +59,39 @@
           { type: 'image_url', image_url: { url: `data:${mimeType || 'image/jpeg'};base64,${imageBase64}` } }
         ]
         : prompt;
+      const isDeepSeek = /deepseek/i.test(baseUrl) || /deepseek/i.test(model);
+      const bodyPayload = {
+        model,
+        temperature: 0.3,
+        ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}),
+        ...(isDeepSeek && disableThinking !== false ? { thinking: { type: 'disabled' } } : {}),
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: 'You are a precise Chinese nutrition and fitness AI assistant. Always respond strictly with valid JSON.' },
+          { role: 'user', content }
+        ]
+      };
       const res = await fetchWithTimeout(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${apiKey}`
         },
-        body: JSON.stringify({
-          model,
-          temperature: 0.3,
-          ...(maxOutputTokens ? { max_tokens: maxOutputTokens } : {}),
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: 'You are a precise Chinese nutrition and fitness AI assistant. Always respond strictly with valid JSON.' },
-            { role: 'user', content }
-          ]
-        })
+        body: JSON.stringify(bodyPayload)
       }, timeoutMs || 45000);
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
         throw new Error(`AI 接口返回 ${res.status}：${errText.slice(0, 160)}`);
       }
       const data = await res.json();
-      const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-      if (!text) throw new Error('OpenAI 兼容接口未返回有效内容');
+      const choice = data && data.choices && data.choices[0];
+      const text = choice && choice.message && choice.message.content;
+      if (!text) {
+        if (choice && choice.finish_reason === 'length') {
+          throw new Error('模型输出达到长度上限，请稍后重试');
+        }
+        throw new Error('OpenAI 兼容接口未返回有效内容');
+      }
       return text;
     }
 
@@ -250,13 +268,72 @@
     return Parser.sanitizePlanResponse(Parser.extractJsonPayload(raw), profile, fallbackPlan);
   }
 
-  async function generateMealPlan({ aiSettings, startDateStr, daysCount, targetKcalByDate, profile, weeklySchedule, fallbackPlans }) {
+  async function generateMealPlan({ aiSettings, startDateStr, daysCount, targetKcalByDate, profile, weeklySchedule, fallbackPlans, onProgress }) {
     const Parser = root.FitCore.GeminiParser;
-    const raw = await callModel({
-      aiSettings,
-      prompt: Parser.buildMealPlanPrompt({ startDateStr, daysCount, targetKcalByDate, profile, weeklySchedule })
-    });
-    return Parser.sanitizeMealPlanResponse(Parser.extractJsonPayload(raw), startDateStr, daysCount, fallbackPlans);
+    const NutritionMath = root.FitCore.NutritionMath;
+    const totalDays = Math.max(1, Math.min(7, Math.round(Number(daysCount) || 3)));
+
+    // Split > 3 days into compact 2~3 day chunks run in parallel so 7-day generation finishes in ~5-8s instead of timing out!
+    const chunks = [];
+    if (totalDays <= 3) {
+      chunks.push({ offset: 0, count: totalDays });
+    } else {
+      let off = 0;
+      while (off < totalDays) {
+        const cnt = Math.min(off === 0 ? 2 : (totalDays - off <= 3 ? totalDays - off : 2), totalDays - off);
+        chunks.push({ offset: off, count: cnt });
+        off += cnt;
+      }
+    }
+
+    let completedChunks = 0;
+    let aiSucceededDays = 0;
+    let lastError = null;
+    const merged = {};
+
+    const runChunk = async (chunk) => {
+      const chunkStart = NutritionMath.addDays(startDateStr, chunk.offset);
+      const chunkTargets = {};
+      for (let i = 0; i < chunk.count; i++) {
+        const d = NutritionMath.addDays(chunkStart, i);
+        chunkTargets[d] = (targetKcalByDate && targetKcalByDate[d]) || 1800;
+      }
+      try {
+        const raw = await callModel({
+          aiSettings,
+          prompt: Parser.buildMealPlanPrompt({
+            startDateStr: chunkStart,
+            daysCount: chunk.count,
+            targetKcalByDate: chunkTargets,
+            profile,
+            weeklySchedule
+          }),
+          timeoutMs: 35000,
+          maxOutputTokens: 4096
+        });
+        const parsedChunk = Parser.sanitizeMealPlanResponse(Parser.extractJsonPayload(raw), chunkStart, chunk.count, fallbackPlans);
+        Object.assign(merged, parsedChunk);
+        aiSucceededDays += Object.keys(parsedChunk).length;
+      } catch (err) {
+        lastError = err;
+        for (let i = 0; i < chunk.count; i++) {
+          const d = NutritionMath.addDays(chunkStart, i);
+          if (fallbackPlans && fallbackPlans[d]) merged[d] = fallbackPlans[d];
+        }
+      } finally {
+        completedChunks += 1;
+        if (typeof onProgress === 'function') {
+          onProgress({ completedChunks, totalChunks: chunks.length, completedDays: Object.keys(merged).length, totalDays });
+        }
+      }
+    };
+
+    await Promise.all(chunks.map(runChunk));
+
+    if (aiSucceededDays === 0 && lastError) {
+      throw lastError;
+    }
+    return { plans: merged, aiSucceededDays, totalDays, partialFallback: aiSucceededDays < totalDays };
   }
 
   async function swapSingleMeal({ aiSettings, mealType, targetKcal, currentRecipeName, profile }) {

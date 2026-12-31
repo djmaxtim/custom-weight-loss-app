@@ -355,7 +355,10 @@
   function renderTodayTab(ctx) {
     const { todayStr, amort, targets, ledger, macros } = ctx;
     const dayLog = ensureDayLog(ui.selectedDate);
-    const sched = targets.scheduledWorkout || PlanEngine.buildWorkoutTemplate('treadmill_incline', targets.workoutDurationMin, targets.weightKg, 1);
+    const phase = targets.phaseStatus || PlanEngine.getPlanPhaseStatus(ui.selectedDate, state.profile, state.activePlan);
+    const firstDaySched = (state.activePlan && state.activePlan.weeklySchedule && state.activePlan.weeklySchedule[0])
+      || PlanEngine.buildWorkoutTemplate('treadmill_incline', state.profile.dailyWorkoutMinutes || 30, targets.weightKg, 1);
+    const sched = targets.scheduledWorkout || firstDaySched;
     const todayCompletedWorkouts = (dayLog.workouts || []).filter((w) => w.completed !== false);
     const workoutDone = todayCompletedWorkouts.length > 0;
     const todayMealPlan = state.mealPlans && state.mealPlans[ui.selectedDate];
@@ -364,8 +367,12 @@
     const cPct = Math.min(100, Math.round((ledger.carbsG / Math.max(1, macros.carbsG)) * 100));
     const fPct = Math.min(100, Math.round((ledger.fatG / Math.max(1, macros.fatG)) * 100));
 
-    const daysElapsed = Math.max(1, NutritionMath.diffDays(state.profile.startDate || todayStr, ui.selectedDate) + 1);
-    const activeAdj = amort.todayAdjustment;
+    const headerKicker = phase.status === 'before_start'
+      ? `距计划开始还有 ${phase.daysUntilStart} 天（起始日 ${phase.startDate}）`
+      : (phase.status === 'after_end'
+        ? `本期减脂周期已结束（${phase.endDate}）· 定制减肥计划`
+        : `减脂第 ${phase.planDayNumber} 天 · 定制减肥计划`);
+    const activeAdj = phase.status === 'before_start' ? null : amort.todayAdjustment;
     const adjMode = activeAdj ? activeAdj.mode : 'spread';
 
     const sportIconMap = {
@@ -377,7 +384,7 @@
     els.main.innerHTML = `
       <div class="top-bar">
         <div>
-          <div class="page-kicker">减脂第 ${daysElapsed} 天 · 定制减肥计划</div>
+          <div class="page-kicker">${headerKicker}</div>
           <h1 class="page-title">今日概览</h1>
         </div>
         <div class="top-actions">
@@ -468,26 +475,55 @@
 
       <!-- Daily 30-Min Structured Workout & Coaching Card -->
       <section class="card">
-        <div class="card-header">
-          <span class="card-kicker">今日自动运动处方与训练建议</span>
-          <span class="badge ${workoutDone ? 'badge-green' : 'badge-coral'}">${workoutDone ? '今日已打卡 ✓' : `${targets.workoutDurationMin} 分钟`}</span>
-        </div>
-        <div class="workout-summary-row">
-          <div class="sport-icon-box">${sportIconMap[sched.activityType] || '🏃'}</div>
-          <div style="flex:1; min-width:0;">
-            <div style="font-size:15.5px; font-weight:700;">${esc(sched.title)}</div>
-            <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${esc(sched.intensityDetail)} · 约 ${targets.burnTarget} kcal</div>
+        ${phase.status === 'before_start' ? `
+          <div class="card-header">
+            <span class="card-kicker">运动计划尚未开始</span>
+            <span class="badge badge-blue">倒计时 ${phase.daysUntilStart} 天</span>
           </div>
-        </div>
-        <div class="coach-note">
-          <strong style="color:var(--text);">教练排课理由：</strong>${esc(sched.coachReason)}
-        </div>
-        <div class="btn-grid-2" style="margin-top:11px;">
-          <button id="btnOpenCoaching" class="btn btn-sm btn-gray" type="button">展开30分指导</button>
-          <button id="btnTodayGo" class="btn btn-sm btn-green" type="button">▶ GO 计时开练</button>
-          <button id="btnTodayGarmin" class="btn btn-sm btn-white" type="button">⌚ 佳明导入</button>
-          <button id="btnTodayCheckin" class="btn btn-sm btn-blue" type="button">${workoutDone ? '再记一条' : '直接打卡'}</button>
-        </div>
+          <div style="font-size:14.5px; font-weight:700; margin-bottom:4px;">计划将于 ${esc(phase.startDate)}（${formatFriendlyDate(phase.startDate)}）正式开始</div>
+          <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.5; margin-bottom:10px;">
+            起始日第 1 天预告：<strong>${esc(firstDaySched.title)}</strong>（${firstDaySched.durationMin} 分钟 · 约 ${firstDaySched.estBurnKcal} kcal）。未到起始日前不会计入漏练欠账。
+          </div>
+          <div class="btn-grid-2">
+            <button id="btnJumpStartDay" class="btn btn-sm btn-blue" type="button">查看起始日计划 ›</button>
+            <button id="btnOpenCoaching" class="btn btn-sm btn-gray" type="button">预览首日指导</button>
+            <button id="btnTodayGo" class="btn btn-sm btn-green" type="button">▶ 提前热身开练</button>
+            <button id="btnTodayGarmin" class="btn btn-sm btn-white" type="button">⌚ 佳明导入</button>
+          </div>
+        ` : phase.status === 'after_end' ? `
+          <div class="card-header">
+            <span class="card-kicker">本期减脂计划已完成</span>
+            <span class="badge badge-green">已达结束日 ✓</span>
+          </div>
+          <div style="font-size:13px; color:var(--text-secondary); line-height:1.5; margin-bottom:10px;">
+            你的计划周期已于 ${esc(phase.endDate)} 结束，可在右上角「设置」中设定新的起止日期开启下一阶段，或继续自由运动打卡。
+          </div>
+          <div class="btn-row">
+            <button id="btnTodayGo" class="btn btn-sm btn-green" type="button">▶ 自由开练</button>
+            <button id="btnTodayCheckin" class="btn btn-sm btn-blue" type="button">手动打卡</button>
+          </div>
+        ` : `
+          <div class="card-header">
+            <span class="card-kicker">今日自动运动处方与训练建议（第 ${phase.planDayNumber} 天）</span>
+            <span class="badge ${workoutDone ? 'badge-green' : 'badge-coral'}">${workoutDone ? '今日已打卡 ✓' : `${targets.workoutDurationMin} 分钟`}</span>
+          </div>
+          <div class="workout-summary-row">
+            <div class="sport-icon-box">${sportIconMap[sched.activityType] || '🏃'}</div>
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:15.5px; font-weight:700;">${esc(sched.title)}</div>
+              <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${esc(sched.intensityDetail)} · 约 ${targets.burnTarget} kcal</div>
+            </div>
+          </div>
+          <div class="coach-note">
+            <strong style="color:var(--text);">教练排课理由：</strong>${esc(sched.coachReason)}
+          </div>
+          <div class="btn-grid-2" style="margin-top:11px;">
+            <button id="btnOpenCoaching" class="btn btn-sm btn-gray" type="button">展开30分指导</button>
+            <button id="btnTodayGo" class="btn btn-sm btn-green" type="button">▶ GO 计时开练</button>
+            <button id="btnTodayGarmin" class="btn btn-sm btn-white" type="button">⌚ 佳明导入</button>
+            <button id="btnTodayCheckin" class="btn btn-sm btn-blue" type="button">${workoutDone ? '再记一条' : '直接打卡'}</button>
+          </div>
+        `}
       </section>
 
       <!-- Today AI Meal Suggestion Quick Card -->
@@ -566,10 +602,16 @@
       };
     }
 
-    document.getElementById('btnOpenCoaching').onclick = () => openWorkoutCoachingModal(sched, targets);
-    document.getElementById('btnTodayGo').onclick = () => startLiveWorkoutFromType(sched.activityType, targets.workoutDurationMin);
-    document.getElementById('btnTodayGarmin').onclick = () => openGarminImportModal();
-    document.getElementById('btnTodayCheckin').onclick = () => openManualWorkoutCheckinModal(sched, targets);
+    const jumpStartBtn = document.getElementById('btnJumpStartDay');
+    if (jumpStartBtn) jumpStartBtn.onclick = () => { ui.selectedDate = phase.startDate; render(); };
+    const openCoachBtn = document.getElementById('btnOpenCoaching');
+    if (openCoachBtn) openCoachBtn.onclick = () => openWorkoutCoachingModal(sched, targets);
+    const goBtn = document.getElementById('btnTodayGo');
+    if (goBtn) goBtn.onclick = () => startLiveWorkoutFromType(sched.activityType, targets.workoutDurationMin || state.profile.dailyWorkoutMinutes || 30);
+    const garminBtn = document.getElementById('btnTodayGarmin');
+    if (garminBtn) garminBtn.onclick = () => openGarminImportModal();
+    const checkinBtn = document.getElementById('btnTodayCheckin');
+    if (checkinBtn) checkinBtn.onclick = () => openManualWorkoutCheckinModal(sched, targets);
 
     document.getElementById('btnGoMealPlan').onclick = () => {
       ui.activeTab = 'diet';
@@ -746,9 +788,10 @@
 
   function renderDietPlanSubView(container, targets) {
     const today = Storage.todayIso();
+    const planStartBase = (state.profile.startDate && state.profile.startDate > today) ? state.profile.startDate : today;
     const dates7 = [];
     for (let i = 0; i < ui.mealPlanDays; i++) {
-      dates7.push(NutritionMath.addDays(today, i));
+      dates7.push(NutritionMath.addDays(planStartBase, i));
     }
     if (!dates7.includes(ui.selectedPlanDate)) {
       ui.selectedPlanDate = dates7[0];
@@ -759,7 +802,7 @@
     container.innerHTML = `
       <section class="card">
         <div class="card-header">
-          <span class="card-kicker">提前规划周期（最多提前 1 周）</span>
+          <span class="card-kicker">提前规划周期（从 ${planStartBase} 起，最多 7 天）</span>
           <span class="badge ${dayPlan && dayPlan.source === 'gemini' ? 'badge-blue' : 'badge-green'}">${dayPlan && dayPlan.source === 'gemini' ? '✦ AI 定制' : '精准配比方案'}</span>
         </div>
         <div class="chip-wrap" style="margin-bottom:10px;">
@@ -778,20 +821,21 @@
           </div>
           <div class="field">
             <label>忌口食材</label>
-            <input id="dietDislikesInput" class="input" style="padding:8px 10px; font-size:13px;" placeholder="如 香菜,海鲜" value="${esc(prefs.dislikes || '')}" />
+            <input id="dietDislikesInput" class="input" style="padding:8px 10px; font-size:13px;" placeholder="如 肉汤,贝壳类,嘌呤高" value="${esc(prefs.dislikes || '')}" />
           </div>
         </div>
         <div class="btn-row">
-          <button id="btnGenMealPlan" class="btn btn-sm btn-blue" type="button">✦ 生成未来 ${ui.mealPlanDays} 天食谱</button>
-          <button id="btnOpenGrocery" class="btn btn-sm btn-green" type="button">🛒 合并采购清单</button>
+          <button id="btnGenMealPlan" class="btn btn-sm btn-blue" type="button">✦ 生成 ${ui.mealPlanDays} 天食谱</button>
+          <button id="btnOpenGrocery" class="btn btn-sm btn-green" type="button">买菜采购清单</button>
         </div>
+        <div id="mealPlanGenStatus" class="hidden" style="margin-top:8px; font-size:12px; padding:8px 10px; border-radius:10px; background:var(--blue-soft); color:var(--blue); line-height:1.45;"></div>
       </section>
 
       <!-- Horizontal 1..7 Day Date Strip -->
       <div class="pill-scroll">
-        ${dates7.map((d, idx) => {
+        ${dates7.map((d) => {
           const dt = NutritionMath.parseDateStr(d);
-          const lbl = idx === 0 ? '今天' : (idx === 1 ? '明天' : `${dt.getMonth() + 1}/${dt.getDate()}`);
+          const lbl = d === today ? '今天' : (d === NutritionMath.addDays(today, 1) ? '明天' : `${dt.getMonth() + 1}/${dt.getDate()}`);
           return `<button type="button" class="sport-pill ${ui.selectedPlanDate === d ? 'active' : ''}" data-plan-date="${d}">${lbl}</button>`;
         }).join('')}
       </div>
@@ -816,7 +860,7 @@
                 蛋白 ${meal.proteinG}g · 碳水 ${meal.carbsG}g · 脂肪 ${meal.fatG}g
               </div>
               <div style="background:var(--card-subtle); border-radius:14px; padding:10px 12px; margin-bottom:10px;">
-                <div style="font-size:11.5px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">精准食材与克重</div>
+                <div style="font-size:11.5px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">食材与精确克重</div>
                 ${meal.ingredients.map((ing) => `
                   <div class="ing-row">
                     <span>${esc(ing.name)}</span>
@@ -824,11 +868,14 @@
                   </div>
                 `).join('')}
               </div>
-              <div style="margin-bottom:10px;">
-                <div style="font-size:11.5px; font-weight:700; color:var(--text-secondary); margin-bottom:4px;">快手做法</div>
+              <details class="recipe-details">
+                <summary>
+                  <span>查看快手做法（${(meal.steps || []).length} 步）</span>
+                  <span>▾</span>
+                </summary>
                 ${(meal.steps || []).map((st, sIdx) => `<div class="recipe-step">${sIdx + 1}. ${esc(st)}</div>`).join('')}
-              </div>
-              ${meal.tip ? `<div class="coach-note" style="margin-top:0; margin-bottom:10px;">💡 ${esc(meal.tip)}</div>` : ''}
+                ${meal.tip ? `<div style="font-size:12px; color:var(--green-dark); margin-top:6px;">💡 ${esc(meal.tip)}</div>` : ''}
+              </details>
               <div class="btn-row">
                 <button class="btn btn-sm btn-gray" data-swap-meal="${idx}" type="button">↻ 换一顿</button>
                 <button class="btn btn-sm btn-blue" data-eat-recipe="${idx}" type="button">✓ 按此餐打卡入账</button>
@@ -873,7 +920,7 @@
         modeOverrides: state.amortizationModeOverrides
       });
       for (let i = 0; i < ui.mealPlanDays; i++) {
-        const d = NutritionMath.addDays(today, i);
+        const d = NutritionMath.addDays(planStartBase, i);
         const eff = PlanEngine.getEffectiveDayTargets(d, {
           profile: state.profile,
           activePlan: state.activePlan,
@@ -884,7 +931,7 @@
       }
 
       const fallbackPlans = MealPlanner.generateLocalMealPlan({
-        startDateStr: today,
+        startDateStr: planStartBase,
         daysCount: ui.mealPlanDays,
         targetKcalByDate: targetByDate,
         defaultTargetKcal: targets.calorieTarget,
@@ -894,31 +941,44 @@
       if (!hasAiKey()) {
         state.mealPlans = { ...state.mealPlans, ...fallbackPlans };
         persist();
-        showToast(`已按每日精准热量预算生成未来 ${ui.mealPlanDays} 天食谱（配置 Gemini Key 后可解锁 AI 创意菜谱）`);
+        showToast(`已按每日精准热量预算生成 ${ui.mealPlanDays} 天食谱（配置 DeepSeek Key 可解锁 AI 定制）`);
         render();
         return;
       }
 
       const btn = document.getElementById('btnGenMealPlan');
+      const statusEl = document.getElementById('mealPlanGenStatus');
       btn.disabled = true;
-      btn.textContent = 'DeepSeek 正在定制食谱...';
+      btn.textContent = `并发生成中 (0/${ui.mealPlanDays}天)...`;
+      if (statusEl) {
+        statusEl.classList.remove('hidden');
+        statusEl.textContent = `正在分批并发请求 DeepSeek 定制 ${ui.mealPlanDays} 天食谱（已自动避开你的忌口），通常 5~10 秒完成...`;
+      }
       try {
-        const aiPlans = await GeminiClient.generateMealPlan({
+        const res = await GeminiClient.generateMealPlan({
           aiSettings: state.aiSettings,
-          startDateStr: today,
+          startDateStr: planStartBase,
           daysCount: ui.mealPlanDays,
           targetKcalByDate: targetByDate,
           profile: state.profile,
           weeklySchedule: state.activePlan ? state.activePlan.weeklySchedule : [],
-          fallbackPlans
+          fallbackPlans,
+          onProgress: ({ completedDays, totalDays }) => {
+            btn.textContent = `并发生成中 (${completedDays}/${totalDays}天)...`;
+            if (statusEl) statusEl.textContent = `DeepSeek 已生成 ${completedDays}/${totalDays} 天食谱，正在收尾...`;
+          }
         });
-        state.mealPlans = { ...state.mealPlans, ...aiPlans };
+        state.mealPlans = { ...state.mealPlans, ...res.plans };
         persist();
-        showToast(`DeepSeek 已为你定制未来 ${ui.mealPlanDays} 天食谱！`);
+        if (res.partialFallback) {
+          showToast(`已生成 ${res.totalDays} 天食谱（其中 ${res.aiSucceededDays} 天为 AI 定制，其余已用低嘌呤本地模板补齐）`, 3500);
+        } else {
+          showToast(`✅ DeepSeek 已为你定制 ${res.totalDays} 天专属食谱！`);
+        }
       } catch (err) {
         state.mealPlans = { ...state.mealPlans, ...fallbackPlans };
         persist();
-        showToast(`AI 调用失败（${err.message}），已自动回退本地食谱`);
+        showToast(`AI 响应超时或异常（${err.message}），已先为你生成避开忌口的本地食谱`, 4000);
       } finally {
         render();
       }
@@ -1431,50 +1491,75 @@
     const dayNames = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
     const timeline = PlanEngine.evaluateTimelineBudget(state.profile, currentW, ctx.todayStr);
+    const rawPhase = String(plan.phaseTitle || '阶段一 · 稳步减脂期').split('——')[0].trim();
+    const displayPhaseTitle = rawPhase.length > 18 ? rawPhase.slice(0, 18) : rawPhase;
+    const rawSummary = String(plan.reviewSummary || '');
+    const hasTechLeak = /\b(intakeKcal|hasMeals|hasWorkouts|loadScore|detrained|baseTDEE|BMR|TDEE)\b/i.test(rawSummary);
+    const displaySummary = (!rawSummary || hasTechLeak || rawSummary.length > 95)
+      ? `每天饮食约 ${plan.baseDailyCalorieTarget} 大卡，搭配每日 ${state.profile.dailyWorkoutMinutes || 30} 分钟训练，预计每周稳步减重 ${plan.weeklyTargetLossKg} kg。`
+      : rawSummary;
 
     container.innerHTML = `
       <section class="card">
         <div class="card-header">
           <div>
-            <div class="card-kicker">${esc(plan.phaseTitle)} · ${timeline.startDate} 至 ${timeline.targetEndDate}</div>
-            <div class="card-title" style="margin-top:2px;">目标 ${state.profile.startWeightKg} → ${state.profile.targetWeightKg} kg</div>
+            <div class="card-kicker">${esc(displayPhaseTitle)}</div>
+            <div class="card-title" style="margin-top:3px;">目标 ${state.profile.startWeightKg} → ${state.profile.targetWeightKg} kg</div>
+            <div style="font-size:11.5px; color:var(--text-tertiary); margin-top:3px;">周期：${timeline.startDate} 至 ${timeline.targetEndDate}</div>
           </div>
-          <span class="badge badge-green">已完成 ${progressPct}%</span>
+          <span class="badge badge-green">进度 ${progressPct}%</span>
         </div>
-        <div class="bar-track" style="height:9px; margin-bottom:10px;">
+        <div class="bar-track" style="height:8px; margin-bottom:12px;">
           <div class="bar-fill" style="width:${progressPct}%; background:var(--green);"></div>
         </div>
-        <div class="kpi-grid">
+        <div class="kpi-grid" style="margin-top:0;">
           <div class="kpi-tile">
-            <div class="kpi-k">当前 7 日均线 / 已减</div>
-            <div class="kpi-v">${currentW} kg <small style="color:var(--green-dark);">-${lostSoFar}</small></div>
+            <div class="kpi-k">当前体重</div>
+            <div class="kpi-v">${currentW} kg</div>
+            <div class="kpi-sub">累计已减 ${lostSoFar} kg</div>
           </div>
           <div class="kpi-tile">
-            <div class="kpi-k">距结束日 / 预计周减</div>
-            <div class="kpi-v">剩 ${timeline.remainingDays} 天 · -${plan.weeklyTargetLossKg}kg/周</div>
+            <div class="kpi-k">距目标结束日</div>
+            <div class="kpi-v">剩 ${timeline.remainingDays} 天</div>
+            <div class="kpi-sub">预计每周 -${plan.weeklyTargetLossKg} kg</div>
           </div>
         </div>
-        ${plan.paceWarning ? `<div style="margin-top:8px; padding:8px 10px; border-radius:10px; background:var(--amber-soft); color:#9A5200; font-size:12px; line-height:1.45;">⚠ ${esc(plan.paceWarning)}</div>` : ''}
-        <div class="coach-note">${esc(plan.reviewSummary)}</div>
+        ${plan.paceWarning ? `<div style="margin-top:10px; padding:8px 10px; border-radius:10px; background:var(--amber-soft); color:#9A5200; font-size:12px; line-height:1.45;">⚠ ${esc(plan.paceWarning)}</div>` : ''}
+        <div class="coach-note">
+          <strong style="color:var(--text);">教练小结：</strong>${esc(displaySummary)}
+        </div>
         ${reviewHint.shouldSuggestReview ? `<div style="margin-top:8px; font-size:12px; color:var(--blue); font-weight:600;">💡 ${esc(reviewHint.reason)}</div>` : ''}
-        <button id="btnAiReviewPlan" class="btn btn-blue btn-full" style="margin-top:12px;" type="button">✦ 结合近 14 天数据复盘并重算计划</button>
+        <button id="btnAiReviewPlan" class="btn btn-blue btn-full" style="margin-top:12px;" type="button">✦ AI 复盘并更新计划</button>
       </section>
 
       <section class="card">
         <div class="card-header">
-          <span class="card-title" style="font-size:15px;">本周 7 天结构化运动课表</span>
-          <span class="badge badge-gray">每日约 ${state.profile.dailyWorkoutMinutes} 分钟</span>
+          <span class="card-title" style="font-size:15px;">从起始日开始的 7 天课表</span>
+          <span class="badge badge-gray">${esc(timeline.startDate)} 起</span>
         </div>
         <div class="list-stack">
-          ${(plan.weeklySchedule || []).map((d, idx) => `
-            <div class="list-item" data-inspect-day="${idx}" style="cursor:pointer;">
-              <div class="list-item-main">
-                <div class="list-item-title"><span class="badge badge-gray" style="margin-right:6px;">${dayNames[d.dayOfWeek] || ('D' + (idx + 1))}</span>${esc(d.title)}</div>
-                <div class="list-item-sub">${d.durationMin} 分钟 · 预计 ${d.estBurnKcal} kcal · ${esc(d.targetHrZone || '')}</div>
-              </div>
-              <span style="font-size:12px; color:var(--blue); font-weight:600;">指导 ›</span>
-            </div>
-          `).join('')}
+          ${(() => {
+            const elapsedFromStart = NutritionMath.diffDays(timeline.startDate, ctx.todayStr);
+            const cycleWeekOffset = elapsedFromStart >= 0 ? Math.floor(elapsedFromStart / 7) * 7 : 0;
+            return (plan.weeklySchedule || []).map((d, idx) => {
+              const dateForSlot = NutritionMath.addDays(timeline.startDate, cycleWeekOffset + idx);
+              const dayNum = cycleWeekOffset + idx + 1;
+              const isTodaySlot = dateForSlot === ctx.todayStr;
+              return `
+                <div class="schedule-row" data-inspect-day="${idx}" style="${isTodaySlot ? 'background:var(--blue-soft); border:1px solid rgba(0,122,255,0.28);' : ''}">
+                  <div class="schedule-row-body">
+                    <div class="schedule-meta">
+                      <span class="badge ${isTodaySlot ? 'badge-blue' : 'badge-gray'}">第${dayNum}天 · ${formatFriendlyDate(dateForSlot)}</span>
+                      <span style="font-size:11.5px; color:var(--text-secondary);">${d.durationMin} 分钟 · ${d.estBurnKcal} kcal</span>
+                    </div>
+                    <div class="schedule-title">${esc(d.title)}</div>
+                    <div class="schedule-sub">${esc(d.intensityDetail || d.targetHrZone || '')}</div>
+                  </div>
+                  <span class="schedule-arrow">指导 ›</span>
+                </div>
+              `;
+            }).join('');
+          })()}
         </div>
       </section>
     `;
@@ -1499,7 +1584,7 @@
         state.activePlan = fallback;
         state.planAdjustments.unshift({ date: ctx.todayStr, source: 'local', title: '本地周期重算', summary: fallback.reviewSummary });
         persist();
-        showToast('已按最新体重重算本地计划（填入 Gemini Key 可开启 AI 深度复盘）');
+        showToast('已按最新体重重算本地计划（填入 DeepSeek API Key 可开启 AI 深度复盘）');
         render();
         return;
       }

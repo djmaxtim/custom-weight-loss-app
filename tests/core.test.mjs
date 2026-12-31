@@ -356,3 +356,74 @@ test('NutritionMath: body fat composition (fat mass & lean mass) and body fat se
   assert.equal(series[0].bodyFatPct, 21.5);
   assert.equal(series[1].bodyFatPct, null);
 });
+
+test('PlanEngine: workout schedule starts strictly from startDate and ignores pre-start dates', () => {
+  const futureProfile = { ...baseProfile, startDate: '2027-01-05', targetEndDate: '2027-03-31' };
+  const plan = PlanEngine.generateLocalLongTermPlan(futureProfile, '2027-01-05');
+
+  // Before startDate -> null workout, phaseStatus = before_start, zero amortization debt
+  assert.equal(PlanEngine.getScheduledWorkoutForDate('2027-01-02', plan, futureProfile), null);
+  const phaseBefore = PlanEngine.getPlanPhaseStatus('2027-01-02', futureProfile, plan);
+  assert.equal(phaseBefore.status, 'before_start');
+  assert.equal(phaseBefore.daysUntilStart, 3);
+
+  // On startDate -> Day 1 of weeklySchedule
+  const day1 = PlanEngine.getScheduledWorkoutForDate('2027-01-05', plan, futureProfile);
+  assert.equal(day1.title, plan.weeklySchedule[0].title);
+  const day2 = PlanEngine.getScheduledWorkoutForDate('2027-01-06', plan, futureProfile);
+  assert.equal(day2.title, plan.weeklySchedule[1].title);
+
+  // Pre-start overeating must not generate debt
+  const amort = PlanEngine.recomputeAmortizationLedger({
+    todayStr: '2027-01-04',
+    profile: futureProfile,
+    activePlan: plan,
+    dailyLogs: {
+      '2027-01-03': { meals: [{ totalKcal: 2600 }], workouts: [] }
+    },
+    modeOverrides: {}
+  });
+  assert.equal(amort.pendingDebtKcal, 0);
+});
+
+test('MealPlanner: low-purine dislike filter excludes seafood, mushrooms, and broth ingredients', () => {
+  const lowPurineProfile = {
+    ...baseProfile,
+    dietPreferences: { cookingStyle: 'home_quick', dislikes: '肉汤，贝壳类，嘌呤高', mealsPerDay: 3 }
+  };
+  const plans = MealPlanner.generateLocalMealPlan({
+    startDateStr: '2027-01-01',
+    daysCount: 7,
+    targetKcalByDate: {},
+    defaultTargetKcal: 1800,
+    profile: lowPurineProfile
+  });
+  const forbidden = ['虾', '三文鱼', '香菇', '金针菇', '肉汤', '贝'];
+  for (const dayPlan of Object.values(plans)) {
+    for (const meal of dayPlan.meals) {
+      for (const ing of meal.ingredients) {
+        for (const bad of forbidden) {
+          assert.ok(!ing.name.includes(bad), `Low-purine meal must avoid ${bad}, got ${ing.name}`);
+        }
+      }
+    }
+  }
+});
+
+test('GeminiParser: sanitizePlanResponse strips technical variable names and clamps verbose copy', () => {
+  const fb = PlanEngine.generateLocalLongTermPlan(baseProfile, '2027-01-02');
+  const dirtyRaw = {
+    phaseTitle: '阶段一：减脂启动适应期（第1-4周）——重建饮食记录习惯 + 全身基础力量',
+    estimatedWeeks: 20,
+    weeklyTargetLossKg: 0.6,
+    baseDailyCalorieTarget: 1850,
+    reviewSummary: '近 14 天每日 intakeKcal 均为 0、hasMeals 全为 false，loadScore=0 且状态为 detrained，同时考虑到 BMR 1769、baseTDEE 2123，饮食预算必须落在安全底线之上，并且后续逐步递增运动强度直到适应。',
+    weeklySchedule: fb.weeklySchedule
+  };
+  const sanitized = GeminiParser.sanitizePlanResponse(dirtyRaw, baseProfile, fb);
+  assert.ok(sanitized.phaseTitle.length <= 18, `phaseTitle should be <= 18 chars, got ${sanitized.phaseTitle.length}`);
+  assert.ok(sanitized.reviewSummary.length <= 90, `reviewSummary should be <= 90 chars, got ${sanitized.reviewSummary.length}`);
+  for (const term of ['intakeKcal', 'hasMeals', 'loadScore', 'detrained', 'baseTDEE', 'BMR']) {
+    assert.ok(!sanitized.reviewSummary.includes(term), `reviewSummary must not leak ${term}`);
+  }
+});

@@ -215,7 +215,18 @@
     const clampedDays = Math.max(1, Math.min(7, Math.round(Number(daysCount) || 3)));
     const baseKcal = Math.max(1200, Math.round(Number(defaultTargetKcal) || 1800));
     const dislikesRaw = (profile && profile.dietPreferences && profile.dietPreferences.dislikes) ? String(profile.dietPreferences.dislikes) : '';
-    const dislikes = dislikesRaw.split(/[,，、\s]+/).map((s) => s.trim()).filter(Boolean);
+    const rawTokens = dislikesRaw.split(/[,，、;\s]+/).map((s) => s.trim()).filter(Boolean);
+    const dislikes = [];
+    for (const tok of rawTokens) {
+      dislikes.push(tok);
+      // Expand common dietary terms like 嘌呤 / 海鲜 / 贝壳 so local recipes strictly respect them
+      if (tok.includes('嘌呤')) {
+        dislikes.push('虾', '三文鱼', '鱼', '贝', '香菇', '金针菇', '蘑菇', '肉汤', '浓汤');
+      }
+      if (tok.includes('海鲜') || tok.includes('贝壳')) {
+        dislikes.push('虾', '鱼', '三文鱼', '贝', '蛤', '牡蛎');
+      }
+    }
 
     const pickSafeTemplate = (list, idx) => {
       for (let attempt = 0; attempt < list.length; attempt++) {
