@@ -33,27 +33,24 @@
   }
 
   function createEmptyState() {
-    const today = todayIso();
-    const NutritionMath = root.FitCore.NutritionMath;
-    const StrengthLibrary = root.FitCore.StrengthLibrary;
     return {
       schemaVersion: SCHEMA_VERSION,
       onboarded: false,
       profile: {
-        gender: 'male',
-        age: 30,
-        heightCm: 175,
-        startWeightKg: 74.0,
-        targetWeightKg: 66.0,
+        gender: '',
+        age: null,
+        heightCm: null,
+        startWeightKg: null,
+        targetWeightKg: null,
         neatFactor: 1.2,
         proteinPerKgTarget: 1.6,
-        dailyWorkoutMinutes: 30,
-        equipment: ['outdoor_run', 'stairmaster', 'treadmill_run', 'treadmill_incline', 'strength_training'],
+        dailyWorkoutMinutes: null,
+        equipment: [],
         defaultSpreadDays: 3,
-        monthlyGoals: { run: 30, incline: 12, stairmaster: 10, strength: 12, swimming: 10, hiking: 20, walking: 40, cycling: 60 },
+        monthlyGoals: {},
         dietPreferences: { cookingStyle: 'home_quick', dislikes: '', mealsPerDay: 3 },
-        startDate: today,
-        targetEndDate: NutritionMath ? NutritionMath.addDays(today, 84) : today
+        startDate: '',
+        targetEndDate: ''
       },
       aiSettings: getDefaultAiSettings(),
       activePlan: null,
@@ -61,8 +58,8 @@
       dailyLogs: {},
       mealPlans: {},
       groceryChecked: {},
-      quickMeals: createDefaultQuickMeals(),
-      strengthRoutines: StrengthLibrary ? JSON.parse(JSON.stringify(StrengthLibrary.DEFAULT_ROUTINES)) : [],
+      quickMeals: [],
+      strengthRoutines: [],
       planAdjustments: []
     };
   }
@@ -71,15 +68,24 @@
     const NutritionMath = root.FitCore.NutritionMath;
     const PlanEngine = root.FitCore.PlanEngine;
     const MealPlanner = root.FitCore.MealPlanner;
+    const StrengthLibrary = root.FitCore.StrengthLibrary;
     const today = todayIso();
     const startDate = NutritionMath.addDays(today, -13);
 
     const state = createEmptyState();
     state.onboarded = true;
+    state.profile.gender = 'male';
+    state.profile.age = 30;
+    state.profile.heightCm = 175;
+    state.profile.dailyWorkoutMinutes = 30;
+    state.profile.equipment = ['outdoor_run', 'stairmaster', 'treadmill_run', 'treadmill_incline', 'strength_training'];
+    state.profile.monthlyGoals = { run: 30, incline: 12, stairmaster: 10, strength: 12, swimming: 10, hiking: 20, walking: 40, cycling: 60 };
     state.profile.startDate = startDate;
     state.profile.targetEndDate = NutritionMath.addDays(startDate, 84);
     state.profile.startWeightKg = 70.4;
     state.profile.targetWeightKg = 64.0;
+    state.quickMeals = createDefaultQuickMeals();
+    state.strengthRoutines = StrengthLibrary ? JSON.parse(JSON.stringify(StrengthLibrary.DEFAULT_ROUTINES)) : [];
     state.activePlan = PlanEngine.generateLocalLongTermPlan(state.profile, startDate);
 
     // Seed 14 days of realistic downward weight trend, meals, workouts (including GPS route & strength exercises)

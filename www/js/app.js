@@ -30,12 +30,7 @@
     sportEnv: 'outdoor', // outdoor | indoor
     strengthEquipFilter: 'all', // all | dumbbell | bodyweight
     strengthGroupFilter: 'all',
-    selectedStrengthExercises: [
-      { exerciseId: 'db_goblet_squat', sets: 4, reps: 12, weightKg: 12, durationSec: 0 },
-      { exerciseId: 'db_floor_press', sets: 4, reps: 12, weightKg: 10, durationSec: 0 },
-      { exerciseId: 'bw_pushup', sets: 3, reps: 12, weightKg: 0, durationSec: 0 },
-      { exerciseId: 'bw_plank', sets: 3, reps: 0, weightKg: 0, durationSec: 45 }
-    ],
+    selectedStrengthExercises: [],
     trendRange: 14, // 7 | 14 | 30 | 999
     calendarMonth: Storage.todayIso().slice(0, 7),
     calendarSelectedDate: Storage.todayIso(),
@@ -158,11 +153,10 @@
   });
 
   // ============================================================================
-  // ONBOARDING
+  // ONBOARDING (CLEAN SLATE - ALL OPTIONS START FROM SCRATCH)
   // ============================================================================
   function renderOnboarding() {
     els.dock.classList.add('hidden');
-    const p = state.profile;
     const equipOptions = [
       { id: 'outdoor_run', label: '户外跑步' },
       { id: 'stairmaster', label: '爬楼机' },
@@ -170,133 +164,171 @@
       { id: 'treadmill_incline', label: '跑步机爬坡' },
       { id: 'strength_training', label: '力量训练 (哑铃/徒手)' },
       { id: 'swimming', label: '游泳' },
-      { id: 'hiking', label: '爬山徒步' }
+      { id: 'hiking', label: '爬山徒步' },
+      { id: 'cycling', label: '骑行' }
     ];
 
     els.main.innerHTML = `
       <div style="padding-top: 8px; display:flex; flex-direction:column; gap:14px;">
         <div style="padding: 4px;">
-          <div class="badge badge-green" style="margin-bottom:8px;">Apple Health 极简风格 · 离线优先</div>
+          <div class="badge badge-green" style="margin-bottom:8px;">个人专属 · 从零开始定制</div>
           <h1 class="page-title" style="font-size:28px;">定制减肥计划</h1>
           <p style="font-size:13.5px; color:var(--text-secondary); margin:6px 0 0; line-height:1.5;">
-            你的个人专属 AI 减脂管家：拍照/语音秒记热量、AI 提前 7 天定制食谱与精准克重、每日 30 分钟结构化运动与户外 GPS 路线记录。
+            请先填写你的真实身体参数、目标周期与可用运动项目，所有记录与计划将完全从头为你定制。
           </p>
         </div>
 
-        <div class="card-ai" style="display:flex; flex-direction:column; gap:10px;">
-          <div style="font-size:14px; font-weight:700; color:var(--blue);">✨ 先看浏览器试用效果？</div>
-          <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.5;">
-            一键载入 14 天真实感演示数据（含体重 7 日均线、昨日聚餐弹性分摊、7 天食谱与买菜清单、户外跑步轨迹及肌群热力图），随时可在设置中清空。
-          </div>
-          <button id="btnLoadDemoOnboarding" class="btn btn-blue btn-full" type="button">立即载入 14 天演示数据体验</button>
-        </div>
-
         <div class="card" style="display:flex; flex-direction:column; gap:12px;">
-          <div class="card-title">或直接建立我的个人档案</div>
+          <div class="card-title">建立我的专属档案</div>
           <div class="grid-2">
             <div class="field">
-              <label>性别</label>
+              <label>性别 *</label>
               <select id="obGender" class="select">
-                <option value="male" ${p.gender === 'male' ? 'selected' : ''}>男</option>
-                <option value="female" ${p.gender === 'female' ? 'selected' : ''}>女</option>
+                <option value="" selected>请选择</option>
+                <option value="male">男</option>
+                <option value="female">女</option>
               </select>
             </div>
             <div class="field">
-              <label>年龄</label>
-              <input id="obAge" class="input" type="number" value="${p.age}" min="14" max="85" />
+              <label>年龄 *</label>
+              <input id="obAge" class="input" type="number" placeholder="如 28" min="14" max="85" value="" />
             </div>
           </div>
           <div class="grid-3">
             <div class="field">
-              <label>身高 (cm)</label>
-              <input id="obHeight" class="input" type="number" value="${p.heightCm}" />
+              <label>身高 (cm) *</label>
+              <input id="obHeight" class="input" type="number" placeholder="如 175" value="" />
             </div>
             <div class="field">
-              <label>当前体重 (kg)</label>
-              <input id="obWeight" class="input" type="number" step="0.1" value="${p.startWeightKg}" />
+              <label>当前体重 (kg) *</label>
+              <input id="obWeight" class="input" type="number" step="0.1" placeholder="如 72.0" value="" />
             </div>
             <div class="field">
-              <label>目标体重 (kg)</label>
-              <input id="obTarget" class="input" type="number" step="0.1" value="${p.targetWeightKg}" />
+              <label>目标体重 (kg) *</label>
+              <input id="obTarget" class="input" type="number" step="0.1" placeholder="如 65.0" value="" />
             </div>
           </div>
           <div class="grid-2">
             <div class="field">
-              <label>起始日期</label>
-              <input id="obStartDate" class="input" type="date" value="${esc(p.startDate || Storage.todayIso())}" />
+              <label>起始日期 *</label>
+              <input id="obStartDate" class="input" type="date" value="" />
             </div>
             <div class="field">
-              <label>目标结束日期</label>
-              <input id="obEndDate" class="input" type="date" value="${esc(p.targetEndDate || NutritionMath.addDays(Storage.todayIso(), 84))}" />
+              <label>目标结束日期 *</label>
+              <input id="obEndDate" class="input" type="date" value="" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label>每日运动时间 (分钟) *</label>
+              <input id="obMinutes" class="input" type="number" placeholder="如 30" min="15" max="120" value="" />
+            </div>
+            <div class="field">
+              <label>日常活动量</label>
+              <select id="obNeat" class="select">
+                <option value="1.2" selected>久坐办公 (1.2)</option>
+                <option value="1.35">轻度走动 (1.35)</option>
+                <option value="1.5">较多体力活动 (1.5)</option>
+              </select>
             </div>
           </div>
           <div class="field">
-            <label>每日运动时间 (分钟)</label>
-            <input id="obMinutes" class="input" type="number" value="${p.dailyWorkoutMinutes}" min="15" max="90" />
-          </div>
-          <div class="field">
-            <label>日常可用运动项目（点击勾选）</label>
+            <label>日常可用运动项目（请至少勾选 1 项）*</label>
             <div class="chip-wrap" id="obEquipChips">
               ${equipOptions.map((o) => `
-                <button type="button" class="chip ${p.equipment.includes(o.id) ? 'active' : ''}" data-eq="${o.id}">${o.label}</button>
+                <button type="button" class="chip" data-eq="${o.id}">${o.label}</button>
               `).join('')}
             </div>
           </div>
-          <div class="field">
-            <label>DeepSeek API Key（可选，留空可先离线试用）</label>
-            <input id="obApiKey" class="input" type="password" placeholder="sk-... 稍后也可在设置填写" value="${esc(state.aiSettings.apiKey)}" />
+          <div class="grid-2">
+            <div class="field">
+              <label>饮食做法偏好</label>
+              <select id="obCookStyle" class="select">
+                <option value="home_quick" selected>家常快手 (15分钟)</option>
+                <option value="meal_prep">集中备餐</option>
+                <option value="takeout_light">免开火 / 外卖搭配</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>忌口食材（选填）</label>
+              <input id="obDislikes" class="input" placeholder="如 香菜,海鲜" value="" />
+            </div>
           </div>
-          <button id="btnStartPersonal" class="btn btn-green btn-full" type="button">生成我的专属减脂计划</button>
+          <div class="field">
+            <label>DeepSeek API Key（选填，稍后也可在设置填写）</label>
+            <input id="obApiKey" class="input" type="password" placeholder="sk-..." value="${esc(state.aiSettings.apiKey)}" />
+          </div>
+          <button id="btnStartPersonal" class="btn btn-green btn-full" type="button">完成建档，开启专属减脂计划</button>
         </div>
       </div>
     `;
 
-    document.getElementById('btnLoadDemoOnboarding').onclick = () => {
-      state = Storage.createDemoState();
-      persist();
-      ui.selectedDate = Storage.todayIso();
-      ui.selectedPlanDate = Storage.todayIso();
-      showToast('已载入 14 天演示数据，欢迎体验！');
-      render();
-    };
-
-    const selectedEq = new Set(p.equipment);
+    const selectedEq = new Set();
     document.getElementById('obEquipChips').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-eq]');
       if (!btn) return;
       const id = btn.dataset.eq;
       if (selectedEq.has(id)) {
-        if (selectedEq.size > 1) { selectedEq.delete(id); btn.classList.remove('active'); }
+        selectedEq.delete(id);
+        btn.classList.remove('active');
       } else {
-        selectedEq.add(id); btn.classList.add('active');
+        selectedEq.add(id);
+        btn.classList.add('active');
       }
     });
 
     document.getElementById('btnStartPersonal').onclick = () => {
-      const today = Storage.todayIso();
-      state.profile.gender = document.getElementById('obGender').value;
-      state.profile.age = Number(document.getElementById('obAge').value) || 30;
-      state.profile.heightCm = Number(document.getElementById('obHeight').value) || 175;
-      state.profile.startWeightKg = Number(document.getElementById('obWeight').value) || 74;
-      state.profile.targetWeightKg = Number(document.getElementById('obTarget').value) || 66;
-      state.profile.dailyWorkoutMinutes = Number(document.getElementById('obMinutes').value) || 30;
+      const gender = document.getElementById('obGender').value;
+      const age = Number(document.getElementById('obAge').value);
+      const heightCm = Number(document.getElementById('obHeight').value);
+      const startWeightKg = Number(document.getElementById('obWeight').value);
+      const targetWeightKg = Number(document.getElementById('obTarget').value);
+      const startDate = document.getElementById('obStartDate').value;
+      const targetEndDate = document.getElementById('obEndDate').value;
+      const dailyWorkoutMinutes = Number(document.getElementById('obMinutes').value);
+
+      if (!gender) { showToast('请先选择性别'); return; }
+      if (!age || age < 14 || age > 85) { showToast('请填写有效年龄（14~85）'); return; }
+      if (!heightCm || heightCm < 120 || heightCm > 230) { showToast('请填写有效身高（cm）'); return; }
+      if (!startWeightKg || startWeightKg < 30 || startWeightKg > 250) { showToast('请填写当前体重（kg）'); return; }
+      if (!targetWeightKg || targetWeightKg < 30 || targetWeightKg > 250) { showToast('请填写目标体重（kg）'); return; }
+      if (!startDate || !targetEndDate) { showToast('请选择计划起始日期和结束日期'); return; }
+      if (targetEndDate <= startDate) { showToast('结束日期必须晚于起始日期'); return; }
+      if (!dailyWorkoutMinutes || dailyWorkoutMinutes < 15 || dailyWorkoutMinutes > 180) { showToast('请填写每日运动时间（15~180 分钟）'); return; }
+      if (selectedEq.size === 0) { showToast('请至少勾选 1 项可用运动项目'); return; }
+
+      state.profile.gender = gender;
+      state.profile.age = age;
+      state.profile.heightCm = heightCm;
+      state.profile.startWeightKg = Number(startWeightKg.toFixed(1));
+      state.profile.targetWeightKg = Number(targetWeightKg.toFixed(1));
+      state.profile.dailyWorkoutMinutes = dailyWorkoutMinutes;
+      state.profile.neatFactor = Number(document.getElementById('obNeat').value) || 1.2;
       state.profile.equipment = Array.from(selectedEq);
-      state.profile.startDate = document.getElementById('obStartDate').value || today;
-      const obEnd = document.getElementById('obEndDate').value;
-      state.profile.targetEndDate = (obEnd && obEnd > state.profile.startDate) ? obEnd : NutritionMath.addDays(state.profile.startDate, 84);
+      state.profile.startDate = startDate;
+      state.profile.targetEndDate = targetEndDate;
+      state.profile.dietPreferences = {
+        cookingStyle: document.getElementById('obCookStyle').value,
+        dislikes: document.getElementById('obDislikes').value.trim(),
+        mealsPerDay: 3
+      };
       state.aiSettings.apiKey = document.getElementById('obApiKey').value.trim();
       state.onboarded = true;
-      state.activePlan = PlanEngine.generateLocalLongTermPlan(state.profile, today);
-      ensureDayLog(today).weightKg = state.profile.startWeightKg;
-      state.mealPlans = MealPlanner.generateLocalMealPlan({
-        startDateStr: today,
-        daysCount: 7,
-        targetKcalByDate: {},
-        defaultTargetKcal: state.activePlan.baseDailyCalorieTarget,
-        profile: state.profile
-      });
+      state.activePlan = PlanEngine.generateLocalLongTermPlan(state.profile, startDate);
+      state.dailyLogs = {};
+      state.mealPlans = {};
+      state.quickMeals = [];
+      state.strengthRoutines = [];
+      state.planAdjustments = [
+        { date: startDate, source: 'local', title: '初始个人档案建档完成', summary: state.activePlan.reviewSummary }
+      ];
+      ensureDayLog(Storage.todayIso()).weightKg = state.profile.startWeightKg;
+      ui.selectedDate = Storage.todayIso();
+      ui.selectedPlanDate = Storage.todayIso();
+      ui.calendarMonth = Storage.todayIso().slice(0, 7);
+      ui.calendarSelectedDate = Storage.todayIso();
       persist();
-      showToast('已为你定制长期减脂计划与未来 7 天食谱！');
+      showToast('建档成功！已为你开启专属减脂计划');
       render();
     };
   }
@@ -1228,20 +1260,24 @@
       <!-- Custom Routines Templates -->
       <section class="card">
         <div class="card-header">
-          <span class="card-title" style="font-size:15px;">一键套用训练模板 (Routines)</span>
+          <span class="card-title" style="font-size:15px;">我的训练模板 (Routines)</span>
           <button id="btnSaveCurrentRoutine" class="btn btn-sm btn-gray btn-pill" type="button">+ 存为模板</button>
         </div>
-        <div class="list-stack">
-          ${(state.strengthRoutines || []).map((rt) => `
-            <div class="list-item">
-              <div class="list-item-main">
-                <div class="list-item-title">${esc(rt.name)}</div>
-                <div class="list-item-sub">${esc(rt.equipmentTag || '自定义')} · ${rt.exercises.length} 个动作</div>
+        ${(state.strengthRoutines || []).length === 0 ? `
+          <div style="font-size:12.5px; color:var(--text-secondary);">暂无已保存模板，请在下方动作库勾选想练的哑铃/徒手动作，可随时点右上角「+ 存为模板」复用。</div>
+        ` : `
+          <div class="list-stack">
+            ${(state.strengthRoutines || []).map((rt) => `
+              <div class="list-item">
+                <div class="list-item-main">
+                  <div class="list-item-title">${esc(rt.name)}</div>
+                  <div class="list-item-sub">${esc(rt.equipmentTag || '自定义')} · ${rt.exercises.length} 个动作</div>
+                </div>
+                <button class="btn btn-sm btn-green" data-apply-routine="${esc(rt.id)}" type="button">套用</button>
               </div>
-              <button class="btn btn-sm btn-green" data-apply-routine="${esc(rt.id)}" type="button">套用</button>
-            </div>
-          `).join('')}
-        </div>
+            `).join('')}
+          </div>
+        `}
       </section>
 
       <!-- Dumbbell + Bodyweight Dual Exercise Picker -->
@@ -1845,7 +1881,7 @@
               { name: '配菜与烹调用油', grams: 150, kcal: 95, proteinG: 3, carbsG: 10, fatG: 5 }
             ],
             totalKcal: 530, proteinG: 39, carbsG: 60, fatG: 14,
-            coachTip: '当前为未配置 Gemini Key 的本地演示估算，填入 Key 后即可真实识图拆解。'
+            coachTip: '当前为未配置 DeepSeek API Key 的本地估算，填入 Key 后即可真实识图拆解。'
           };
         }
         renderMealConfirmResult(result, mealType, userText);
@@ -1939,17 +1975,23 @@
   function openQuickMealsModal() {
     openModal(`
       <div class="card-title">⚡ 我的常用快捷餐（离线秒记）</div>
-      <div class="list-stack">
-        ${(state.quickMeals || []).map((qm) => `
-          <div class="list-item">
-            <div class="list-item-main">
-              <div class="list-item-title">${esc(qm.name)}</div>
-              <div class="list-item-sub">${qm.totalKcal} kcal · 蛋白 ${qm.proteinG}g / 碳水 ${qm.carbsG}g / 脂肪 ${qm.fatG}g</div>
+      ${(state.quickMeals || []).length === 0 ? `
+        <div style="font-size:13px; color:var(--text-secondary); padding:10px 0;">
+          暂无常用快捷餐。使用「拍照/文字识餐」确认入账时勾选“同时收藏到常用快捷餐”，以后即可一键秒记。
+        </div>
+      ` : `
+        <div class="list-stack">
+          ${(state.quickMeals || []).map((qm) => `
+            <div class="list-item">
+              <div class="list-item-main">
+                <div class="list-item-title">${esc(qm.name)}</div>
+                <div class="list-item-sub">${qm.totalKcal} kcal · 蛋白 ${qm.proteinG}g / 碳水 ${qm.carbsG}g / 脂肪 ${qm.fatG}g</div>
+              </div>
+              <button class="btn btn-sm btn-green" data-use-qm="${esc(qm.id)}" type="button">记入</button>
             </div>
-            <button class="btn btn-sm btn-green" data-use-qm="${esc(qm.id)}" type="button">记入</button>
-          </div>
-        `).join('')}
-      </div>
+          `).join('')}
+        </div>
+      `}
     `);
     els.modalSheet.querySelectorAll('[data-use-qm]').forEach((b) => {
       b.onclick = () => {
@@ -2157,7 +2199,7 @@
     openModal(`
       <div class="card-title">⌚ 佳明 255 运动截图一键导入</div>
       <div style="font-size:12.5px; color:var(--text-secondary); line-height:1.5;">
-        在 Garmin Connect 查看运动总结页并截图，上传后由 Gemini 自动识别<strong>运动类型、精准时长、手表实测大卡、配速、平均/最大心率与训练效果</strong>并覆盖入账。
+        在 Garmin Connect 查看运动总结页并截图，上传后由 DeepSeek AI 自动识别<strong>运动类型、精准时长、手表实测大卡、配速、平均/最大心率与训练效果</strong>并覆盖入账。
       </div>
       <button id="btnPickGarminImg" class="btn btn-blue btn-full" type="button">📷 选择佳明运动总结截图</button>
       <div id="garminParseBox" class="hidden"></div>
@@ -2215,9 +2257,15 @@
     ui.restTimerSec = 0;
 
     if (activityType === 'strength_training') {
-      const seed = ui.selectedStrengthExercises.length > 0
-        ? ui.selectedStrengthExercises
-        : StrengthLibrary.DEFAULT_ROUTINES[0].exercises;
+      if (ui.selectedStrengthExercises.length === 0) {
+        ui.activeTab = 'workout';
+        ui.workoutSubTab = 'go';
+        ui.selectedSportCategory = 'strength';
+        render();
+        showToast('请先在下方动作库勾选至少 1 个力量动作，再点击 GO 开练', 3000);
+        return;
+      }
+      const seed = ui.selectedStrengthExercises;
       ui.liveStrengthState = seed.map((item) => {
         const ex = StrengthLibrary.EXERCISE_BY_ID[item.exerciseId] || StrengthLibrary.EXERCISES[0];
         const sets = [];
@@ -2524,15 +2572,15 @@
         <div class="field"><label>结束日期</label><input id="setEndDate" class="input" type="date" value="${esc(p.targetEndDate || NutritionMath.addDays(p.startDate || Storage.todayIso(), 84))}" /></div>
       </div>
       <div class="grid-3">
-        <div class="field"><label>目标体重 (kg)</label><input id="setTargetW" class="input" type="number" step="0.1" value="${p.targetWeightKg}" /></div>
-        <div class="field"><label>日常分钟</label><input id="setMins" class="input" type="number" value="${p.dailyWorkoutMinutes}" /></div>
-        <div class="field"><label>分摊天数</label><input id="setSpread" class="input" type="number" min="3" max="5" value="${p.defaultSpreadDays || 3}" /></div>
+        <div class="field"><label>目标体重 (kg)</label><input id="setTargetW" class="input" type="number" step="0.1" value="${p.targetWeightKg || ''}" /></div>
+        <div class="field"><label>日常分钟</label><input id="setMins" class="input" type="number" value="${p.dailyWorkoutMinutes || ''}" /></div>
+        <div class="field"><label>超标分摊天数</label><input id="setSpread" class="input" type="number" min="3" max="5" value="${p.defaultSpreadDays || 3}" /></div>
       </div>
       <div id="timelinePreviewBox" style="font-size:12px; padding:8px 10px; border-radius:10px; line-height:1.45; background:var(--card-subtle); color:var(--text-secondary);"></div>
       <button id="btnSaveAndAiReplan" class="btn btn-green btn-full btn-sm" type="button">✦ 保存周期并让 DeepSeek 重新分配每日饮食与运动</button>
 
       <div class="divider"></div>
-      <div class="card-kicker">数据备份与演示</div>
+      <div class="card-kicker">数据备份与重置</div>
       <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-secondary);">
         <input id="chkExportKey" type="checkbox" /> 导出 JSON 备份时包含 API Key（默认脱敏不包含）
       </label>
@@ -2541,10 +2589,7 @@
         <button id="btnImportJson" class="btn btn-sm btn-gray" type="button">恢复 JSON</button>
         <button id="btnExportCsv" class="btn btn-sm btn-gray" type="button">导出 CSV</button>
       </div>
-      <div class="btn-row">
-        <button id="btnLoadDemo" class="btn btn-sm btn-white" type="button">载入 14 天演示数据</button>
-        <button id="btnResetAll" class="btn btn-sm btn-coral" type="button">清空重置</button>
-      </div>
+      <button id="btnResetAll" class="btn btn-sm btn-coral btn-full" type="button">清空全部数据并重新建档</button>
     `);
 
     const collectAi = () => ({
@@ -2755,18 +2800,10 @@
       Storage.triggerDownload(`定制减肥计划_数据_${Storage.todayIso()}.csv`, Storage.exportDailyCsv(state), 'text/csv;charset=utf-8');
       showToast('已导出 CSV');
     };
-    document.getElementById('btnLoadDemo').onclick = () => {
-      const keepAi = { ...state.aiSettings };
-      state = Storage.createDemoState();
-      state.aiSettings = keepAi;
-      persist();
-      closeModal();
-      showToast('已刷新 14 天演示数据');
-      render();
-    };
     document.getElementById('btnResetAll').onclick = () => {
-      if (!confirm('确定清空全部本地记录并回到初始引导页？')) return;
+      if (!confirm('确定清空全部本地记录并回到初始建档页？')) return;
       state = Storage.createEmptyState();
+      ui.selectedStrengthExercises = [];
       persist();
       closeModal();
       render();
