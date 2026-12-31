@@ -777,6 +777,11 @@
     }
   }
 
+  const PORTRAIT_PHOTO_EXERCISES = new Set([
+    'bw_diamond_pushup',
+    'db_bulgarian_squat'
+  ]);
+
   function hasRealPhotos(exerciseId) {
     return PHOTO_EXERCISES.has(exerciseId);
   }
@@ -792,9 +797,10 @@
   function renderPhotoDemo(exerciseId) {
     const paths = getPhotoPaths(exerciseId);
     if (!paths) return buildAnatomicalSvgMarkup(exerciseId, false);
+    const portraitCls = PORTRAIT_PHOTO_EXERCISES.has(exerciseId) ? ' is-portrait' : '';
     return `
-      <div class="ex-photo-player" data-photo-demo="${exerciseId}">
-        <img class="ex-photo-frame ex-photo-f0" src="${paths[0]}" alt="起始动作" loading="eager" />
+      <div class="ex-photo-player${portraitCls}" data-photo-demo="${exerciseId}">
+        <img class="ex-photo-frame ex-photo-f0" src="${paths[0]}" alt="起始动作" loading="eager" style="opacity:1;" />
         <img class="ex-photo-frame ex-photo-f1" src="${paths[1]}" alt="发力顶峰动作" loading="eager" style="opacity:0;" />
         <span class="ex-photo-phase">① 起始姿势</span>
       </div>
@@ -847,8 +853,10 @@
       const cycle = 2000;
       const phase = ((elapsed % cycle) + cycle) % cycle / cycle;
       const showSecond = phase >= 0.5;
+      const f0 = box.querySelector('.ex-photo-f0');
       const f1 = box.querySelector('.ex-photo-f1');
       const badge = box.querySelector('.ex-photo-phase');
+      if (f0) f0.style.opacity = showSecond ? '0' : '1';
       if (f1) f1.style.opacity = showSecond ? '1' : '0';
       if (badge) badge.textContent = showSecond ? '② 顶峰发力' : '① 起始姿势';
     });
