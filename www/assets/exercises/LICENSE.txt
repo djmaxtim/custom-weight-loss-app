@@ -1,0 +1,3 @@
+Exercise demonstration photos in this directory (*_0.jpg, *_1.jpg) are derived from
+free-exercise-db (https://github.com/yuhonas/free-exercise-db), released into the
+public domain under The Unlicense (https://unlicense.org/).

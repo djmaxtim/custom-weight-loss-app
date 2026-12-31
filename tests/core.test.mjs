@@ -10,6 +10,7 @@ const StrengthLibrary = require('../www/js/core/strength-library.js');
 const MealPlanner = require('../www/js/core/meal-planner.js');
 const WorkoutTracker = require('../www/js/core/workout-tracker.js');
 const GeminiParser = require('../www/js/core/gemini-parser.js');
+const ExerciseDemos = require('../www/js/exercise-demos.js');
 
 const baseProfile = {
   gender: 'male',
@@ -426,4 +427,29 @@ test('GeminiParser: sanitizePlanResponse strips technical variable names and cla
   for (const term of ['intakeKcal', 'hasMeals', 'loadScore', 'detrained', 'baseTDEE', 'BMR']) {
     assert.ok(!sanitized.reviewSummary.includes(term), `reviewSummary must not leak ${term}`);
   }
+});
+
+test('ExerciseDemos: every strength exercise has bespoke anatomical demo, steps, and bundled offline photos where mapped', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  assert.ok(StrengthLibrary.EXERCISES.length >= 40, 'Expected at least 40 strength exercises');
+  let photoBackedCount = 0;
+  for (const ex of StrengthLibrary.EXERCISES) {
+    const spec = ExerciseDemos.getSpec(ex.id);
+    assert.ok(spec, `Missing animated demo spec for exercise ${ex.id} (${ex.name})`);
+    assert.ok(Array.isArray(spec.frames) && spec.frames.length >= 2, `Demo ${ex.id} must have >= 2 keyframes`);
+    assert.ok(typeof spec.tempo === 'string' && spec.tempo.length >= 6, `Demo ${ex.id} must include Chinese tempo cue`);
+    assert.ok(Array.isArray(spec.steps) && spec.steps.length >= 3, `Demo ${ex.id} must include >= 3 action steps`);
+    const sample = ExerciseDemos.samplePose(spec, 600);
+    assert.ok(Number.isFinite(sample.pose.head[0]) && Number.isFinite(sample.pose.head[1]), `Demo ${ex.id} produced non-finite coordinates`);
+    assert.ok(ExerciseDemos.renderLargeDemo(ex.id).includes(`data-demo-id="${ex.id}"`));
+    if (ExerciseDemos.hasRealPhotos(ex.id)) {
+      photoBackedCount += 1;
+      for (const idx of [0, 1]) {
+        const imgUrl = new URL(`../www/assets/exercises/${ex.id}_${idx}.jpg`, import.meta.url);
+        assert.ok(fs.existsSync(imgUrl) && fs.statSync(imgUrl).size > 1000, `Missing offline photo ${imgUrl}`);
+      }
+    }
+  }
+  assert.ok(photoBackedCount >= 35, `Expected >= 35 photo-backed exercises, got ${photoBackedCount}`);
 });

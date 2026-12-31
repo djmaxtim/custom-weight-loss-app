@@ -12,6 +12,7 @@
   const GeminiClient = root.FitApp.GeminiClient;
   const GpsSession = root.FitApp.GpsSession;
   const Charts = root.FitApp.Charts;
+  const ExerciseDemos = root.FitApp.ExerciseDemos;
 
   // Application UI State
   let state = Storage.loadState();
@@ -138,9 +139,132 @@
     return { todayStr, amort, targets, ledger, macros };
   }
 
+  function openExerciseDemoModal(exerciseId, opts) {
+    const ex = StrengthLibrary.EXERCISE_BY_ID[exerciseId];
+    if (!ex) return;
+    const fromLive = Boolean(opts && opts.fromLive);
+    const spec = ExerciseDemos ? ExerciseDemos.getSpec(exerciseId) : null;
+    const hasPhotos = Boolean(ExerciseDemos && ExerciseDemos.hasRealPhotos(exerciseId));
+    let demoMode = hasPhotos ? 'photo' : 'anatomy'; // photo | anatomy
+    let paused = false;
+    let slow = false;
+
+    const primaryLabels = (ex.primaryMuscles || []).map((m) => (StrengthLibrary.MUSCLE_GROUPS[m] && StrengthLibrary.MUSCLE_GROUPS[m].label) || m);
+    const secondaryLabels = (ex.secondaryMuscles || []).map((m) => (StrengthLibrary.MUSCLE_GROUPS[m] && StrengthLibrary.MUSCLE_GROUPS[m].label) || m);
+    const isSel = ui.selectedStrengthExercises.some((x) => x.exerciseId === ex.id);
+    const recText = ex.recordType === 'duration_sec'
+      ? `推荐 ${ex.defaultSets} 组 × ${ex.defaultDurationSec} 秒`
+      : (ex.recordType === 'reps_only'
+        ? `推荐 ${ex.defaultSets} 组 × ${ex.defaultReps} 次（无器械徒手）`
+        : `推荐 ${ex.defaultSets} 组 × ${ex.defaultReps} 次 · 参考重量 ${ex.defaultWeightKg} kg`);
+    const steps = (spec && Array.isArray(spec.steps) && spec.steps.length > 0) ? spec.steps : [ex.cue];
+
+    openModal(`
+      <div class="card-header" style="margin-bottom:4px;">
+        <div>
+          <div class="card-title">${esc(ex.name)}</div>
+          <div class="card-kicker" style="margin-top:2px;">${recText}</div>
+        </div>
+        <span class="badge ${ex.equipment === 'bodyweight' ? 'badge-green' : 'badge-blue'}">${ex.equipment === 'bodyweight' ? '无器械徒手' : '哑铃动作'}</span>
+      </div>
+      ${hasPhotos ? `
+        <div class="segmented" id="demoModeSwitch">
+          <button type="button" class="segmented-btn active" data-dmode="photo">📷 真人实拍动图</button>
+          <button type="button" class="segmented-btn" data-dmode="anatomy">🔴 肌肉标红动图</button>
+        </div>
+      ` : ''}
+      <div class="ex-demo-stage" id="demoStageBox">
+        ${demoMode === 'photo' ? ExerciseDemos.renderPhotoDemo(ex.id) : (ExerciseDemos ? ExerciseDemos.renderLargeDemo(ex.id) : '')}
+      </div>
+      <div class="btn-row">
+        <button id="btnDemoPauseToggle" class="btn btn-sm btn-gray" type="button">⏸ 暂停演示</button>
+        <button id="btnDemoSpeedToggle" class="btn btn-sm btn-gray" type="button">🐢 0.5x 慢动作</button>
+      </div>
+      ${spec && spec.tempo ? `<div class="ex-demo-tempo">⏱ 动作节奏：${esc(spec.tempo)}</div>` : ''}
+      <div style="background:var(--card-subtle); border-radius:14px; padding:11px 12px;">
+        <div style="font-size:12px; font-weight:700; color:var(--text);">标准动作步骤</div>
+        <div class="ex-step-list">
+          ${steps.map((st, idx) => `<div class="ex-step-item"><strong style="color:var(--text);">${idx + 1}.</strong> ${esc(st)}</div>`).join('')}
+        </div>
+        <div class="chip-wrap" style="margin-top:9px;">
+          ${primaryLabels.map((l) => `<span class="badge badge-coral">主练 · ${esc(l)}</span>`).join('')}
+          ${secondaryLabels.map((l) => `<span class="badge badge-gray">协同 · ${esc(l)}</span>`).join('')}
+        </div>
+      </div>
+      <div class="btn-row">
+        ${!fromLive ? `<button id="btnDemoSelectEx" class="btn ${isSel ? 'btn-gray' : 'btn-green'}" type="button">${isSel ? '✓ 已加入（点击移除）' : '+ 加入本次训练'}</button>` : ''}
+        <button id="btnDemoClose" class="btn btn-blue" type="button">${fromLive ? '返回继续训练' : '知道了'}</button>
+      </div>
+    `);
+
+    const applyPlaybackState = () => {
+      const target = els.modalSheet.querySelector('.ex-photo-player, svg.ex-demo-svg');
+      if (!target) return;
+      target.setAttribute('data-paused', paused ? '1' : '0');
+      target.setAttribute('data-speed', slow ? '0.5' : '1');
+    };
+
+    const modeSwitch = document.getElementById('demoModeSwitch');
+    const stageBox = document.getElementById('demoStageBox');
+    if (modeSwitch && stageBox) {
+      modeSwitch.onclick = (e) => {
+        const b = e.target.closest('[data-dmode]');
+        if (!b || b.dataset.dmode === demoMode) return;
+        demoMode = b.dataset.dmode;
+        modeSwitch.querySelectorAll('.segmented-btn').forEach((btn) => btn.classList.toggle('active', btn === b));
+        stageBox.innerHTML = demoMode === 'photo'
+          ? ExerciseDemos.renderPhotoDemo(ex.id)
+          : ExerciseDemos.renderLargeDemo(ex.id);
+        applyPlaybackState();
+        ExerciseDemos.startAnimationLoop();
+      };
+    }
+
+    const pauseBtn = document.getElementById('btnDemoPauseToggle');
+    const speedBtn = document.getElementById('btnDemoSpeedToggle');
+    if (pauseBtn) {
+      pauseBtn.onclick = () => {
+        paused = !paused;
+        applyPlaybackState();
+        pauseBtn.textContent = paused ? '▶ 继续播放' : '⏸ 暂停演示';
+      };
+    }
+    if (speedBtn) {
+      speedBtn.onclick = () => {
+        slow = !slow;
+        applyPlaybackState();
+        speedBtn.textContent = slow ? '⚡ 恢复 1x 常速' : '🐢 0.5x 慢动作';
+      };
+    }
+    const selBtn = document.getElementById('btnDemoSelectEx');
+    if (selBtn) {
+      selBtn.onclick = () => {
+        const idx = ui.selectedStrengthExercises.findIndex((x) => x.exerciseId === ex.id);
+        if (idx >= 0) {
+          ui.selectedStrengthExercises.splice(idx, 1);
+          showToast(`已移出「${ex.name}」`);
+        } else {
+          ui.selectedStrengthExercises.push({
+            exerciseId: ex.id,
+            sets: ex.defaultSets || 3,
+            reps: ex.defaultReps || 12,
+            weightKg: ex.defaultWeightKg || 0,
+            durationSec: ex.defaultDurationSec || 0
+          });
+          showToast(`已加入「${ex.name}」`);
+        }
+        closeModal();
+        render();
+      };
+    }
+    const closeBtn = document.getElementById('btnDemoClose');
+    if (closeBtn) closeBtn.onclick = closeModal;
+  }
+
   function openModal(html) {
     els.modalSheet.innerHTML = `<div class="modal-handle"></div>${html}`;
     els.modalOverlay.classList.remove('hidden');
+    if (ExerciseDemos) ExerciseDemos.startAnimationLoop();
   }
 
   function closeModal() {
@@ -1397,21 +1521,25 @@
             <button type="button" class="chip ${ui.strengthGroupFilter === g.id ? 'active' : ''}" data-grp-filter="${g.id}">${g.label}</button>
           `).join('')}
         </div>
-        <div class="list-stack" style="max-height:310px; overflow-y:auto;">
+        <div class="list-stack" style="max-height:360px; overflow-y:auto;">
           ${filtered.map((ex) => {
             const isSel = selectedIds.has(ex.id);
             const recHint = ex.recordType === 'duration_sec' ? `${ex.defaultSets}组×${ex.defaultDurationSec}秒`
               : (ex.recordType === 'reps_only' ? `${ex.defaultSets}组×${ex.defaultReps}次` : `${ex.defaultWeightKg}kg · ${ex.defaultSets}×${ex.defaultReps}`);
             return `
               <div class="list-item" style="${isSel ? 'background:#EAF8EE; border:1px solid rgba(52,199,89,0.35);' : ''}">
-                <div class="list-item-main">
+                <button type="button" class="ex-demo-thumb-btn" data-demo-ex="${ex.id}" aria-label="查看${esc(ex.name)}动作动图">
+                  ${ExerciseDemos ? ExerciseDemos.renderThumbnail(ex.id) : ''}
+                  <span class="ex-demo-pill">动图</span>
+                </button>
+                <div class="list-item-main" data-demo-ex="${ex.id}" style="cursor:pointer;">
                   <div class="list-item-title">
                     ${esc(ex.name)}
                     <span class="badge ${ex.equipment === 'bodyweight' ? 'badge-green' : 'badge-blue'}" style="margin-left:4px; font-size:10.5px;">${ex.equipment === 'bodyweight' ? '无器械' : '哑铃'}</span>
                   </div>
-                  <div class="list-item-sub">${recHint} · ${esc(ex.cue.slice(0, 26))}…</div>
+                  <div class="list-item-sub">${recHint} · 点击动图看步骤</div>
                 </div>
-                <button type="button" class="btn btn-sm ${isSel ? 'btn-green' : 'btn-white'}" data-toggle-ex="${ex.id}">${isSel ? '✓ 已选' : '+ 加入'}</button>
+                <button type="button" class="btn btn-sm ${isSel ? 'btn-green' : 'btn-white'}" style="white-space:nowrap; flex-shrink:0;" data-toggle-ex="${ex.id}">${isSel ? '✓ 已选' : '+ 加入'}</button>
               </div>
             `;
           }).join('')}
@@ -1427,6 +1555,9 @@
     });
     container.querySelectorAll('[data-grp-filter]').forEach((b) => {
       b.onclick = () => { ui.strengthGroupFilter = b.dataset.grpFilter; render(); };
+    });
+    container.querySelectorAll('[data-demo-ex]').forEach((el) => {
+      el.onclick = () => openExerciseDemoModal(el.dataset.demoEx, { fromLive: false });
     });
     container.querySelectorAll('[data-toggle-ex]').forEach((b) => {
       b.onclick = () => {
@@ -2556,9 +2687,12 @@
         <div style="display:flex; flex-direction:column; gap:10px;">
           ${ui.liveStrengthState.map((item, eIdx) => `
             <div class="card" style="padding:13px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                <span style="font-weight:700; font-size:14.5px;">${esc(item.ex.name)}</span>
-                <span class="badge ${item.ex.equipment === 'bodyweight' ? 'badge-green' : 'badge-blue'}">${item.ex.equipment === 'bodyweight' ? '徒手' : '哑铃'}</span>
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                <span style="font-weight:700; font-size:14.5px; min-width:0; flex:1;">${esc(item.ex.name)}</span>
+                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                  <button type="button" class="btn btn-sm btn-gray btn-pill" style="padding:4px 9px; font-size:11.5px;" data-live-demo="${item.ex.id}">🎬 动图</button>
+                  <span class="badge ${item.ex.equipment === 'bodyweight' ? 'badge-green' : 'badge-blue'}">${item.ex.equipment === 'bodyweight' ? '徒手' : '哑铃'}</span>
+                </div>
               </div>
               <div style="font-size:11.5px; color:var(--text-secondary); margin-bottom:6px;">${esc(item.ex.cue)}</div>
               ${item.sets.map((s, sIdx) => `
@@ -2602,6 +2736,9 @@
     if (lvlEl) lvlEl.onchange = () => ui.liveController.updateParams({ level: Number(lvlEl.value) });
 
     if (isStrength && ui.liveStrengthState) {
+      els.liveOverlay.querySelectorAll('[data-live-demo]').forEach((b) => {
+        b.onclick = () => openExerciseDemoModal(b.dataset.liveDemo, { fromLive: true });
+      });
       els.liveOverlay.querySelectorAll('[data-set-w]').forEach((b) => {
         b.onclick = () => {
           const [ei, si] = b.dataset.setW.split('|').map(Number);
@@ -3102,6 +3239,7 @@
     else if (ui.activeTab === 'diet') renderDietTab(ctx);
     else if (ui.activeTab === 'workout') renderWorkoutTab(ctx);
     else if (ui.activeTab === 'trends') renderTrendsTab(ctx);
+    if (ExerciseDemos) ExerciseDemos.startAnimationLoop();
   }
 
   // Support ?demo=1 (and optional ?tab=today|diet|workout|trends&sub=...) for instant browser trial preview
