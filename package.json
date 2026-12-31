@@ -1,0 +1,19 @@
+{
+  "name": "custom-weight-loss-app",
+  "version": "1.0.0",
+  "description": "定制减肥计划 - 个人专属 AI 减脂管理 App（饮食热量、AI 食谱、动态运动处方、力量训练与户外 GPS 追踪）",
+  "private": true,
+  "scripts": {
+    "android:init": "npx cap add android",
+    "android:sync": "npx cap sync android",
+    "android:open": "npx cap open android",
+    "test": "node --test tests/core.test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

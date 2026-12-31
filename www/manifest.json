@@ -1,0 +1,17 @@
+{
+  "name": "定制减肥计划",
+  "short_name": "定制减肥计划",
+  "description": "个人专属 AI 减脂管理 App：饮食热量识图、1~7天食谱规划、动态运动处方、力量训练肌群追踪与户外 GPS 路线记录",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F2F2F7",
+  "theme_color": "#F2F2F7",
+  "icons": [
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
