@@ -1,0 +1,8 @@
+node_modules/
+android/
+.DS_Store
+*.keystore
+*.jks
+*.log
+www/js/local-secrets.js
+
